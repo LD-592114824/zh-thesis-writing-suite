@@ -55,6 +55,37 @@ BUILTIN_RULES: list[tuple[str, str, str]] = [
 ]
 
 
+def _is_allowed_cn_paren(inner: str) -> bool:
+    """Allow only legitimate Chinese-thesis full-width parentheses in prose:
+    - explicit template metadata placeholders (待填写 / 学术学位 / 专业学位)
+    - pure English terminology or acronym definitions with no Chinese text
+      (e.g. 'Magnetorheological Damper, MRD', 'BW-PINN', 'Deep Signature')
+    Flag all explanatory/numeric/clause/figure-ref parenthetical stuffing.
+    """
+    s = inner.strip()
+    if s in {"待填写", "学术学位", "专业学位"}:
+        return True
+    if not re.search(r"[\u4e00-\u9fff]", s):
+        cleaned = re.sub(r"\$[^$]*\$", "", s)
+        cleaned = re.sub(
+            r"\b(?:ms|mm|cm|m|Hz|kHz|MHz|N|A|V|W|s|J|Pa|MPa|m/s|A/s|mm/s)\b",
+            "",
+            cleaned,
+        )
+        if re.search(r"[A-Za-z]{2,}", cleaned):
+            return True
+    return False
+
+
+def _find_parenthetical_stuffing(lines_with_ids: list[tuple[int, str]]) -> list[dict[str, Any]]:
+    hits: list[dict[str, Any]] = []
+    for idx, text in lines_with_ids:
+        for m in re.finditer(r"（([^）]+)）", text):
+            if not _is_allowed_cn_paren(m.group(1)):
+                hits.append({"location": idx, "token": m.group(0), "snippet": text.strip()[:140]})
+    return hits
+
+
 def _write_json(output_path: Path, payload: dict[str, Any]) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -196,6 +227,25 @@ def cmd_audit_md(args: argparse.Namespace) -> int:
                 "hits": hits,
             }
         )
+
+    # Prose parenthetical stuffing audit (ban AI-style explanatory （...） in prose)
+    prose_numbered = [
+        (ln, line)
+        for ln, line in enumerate(lines, 1)
+        if line.strip()
+        and not line.lstrip().startswith(("#", "|", ">", "$$", "**图", "*Fig", "**表", "*Table", "```", "!["))
+        and "\\qquad" not in line
+    ]
+    paren_hits = _find_parenthetical_stuffing(prose_numbered)
+    blocking_total += len(paren_hits)
+    rule_results.append(
+        {
+            "code": "Prose_parenthetical_stuffing",
+            "description": "正文AI风格括号插注(非英文术语/缩略语定义的全角括号补充)",
+            "count": len(paren_hits),
+            "hits": [{"line": h["location"], "token": h["token"], "snippet": h["snippet"]} for h in paren_hits],
+        }
+    )
 
     # Caption punctuation check: allow standard subfigure format "大标题：(a)子标题1；(b)子标题2", flag trailing periods or stray punctuation
     figs = re.findall(r"^\*\*(图\s*\d+\.\d+)\s+([^\*]+)\*\*", body, re.M)
@@ -435,6 +485,32 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
         blocking_total += len(matches)
         if matches:
             rule_hits.append({"code": code, "description": desc, "count": len(matches), "hits": matches})
+
+    # Prose parenthetical stuffing audit on top-level DOCX body prose paragraphs (skip tables, captions, placeholders, cover)
+    tbl_p_ids = {id(p) for tbl in tbl_nodes for p in tbl.findall(".//w:p", ns)}
+    all_p_elems = root.findall(".//w:p", ns)
+    body_p_elems = all_p_elems[:ref_start_idx] if ref_start_idx is not None else all_p_elems
+    docx_prose_numbered: list[tuple[int, str]] = []
+    for idx, p_el in enumerate(body_p_elems, 1):
+        if id(p_el) in tbl_p_ids:
+            continue
+        t = "".join(x.text for x in p_el.findall(".//w:t", ns) if x.text).strip()
+        if not t or idx <= 3:
+            continue
+        if re.match(r"^(?:图|表|Fig\.|Table)\s*\d+", t) or t.startswith("[插图占位"):
+            continue
+        docx_prose_numbered.append((idx, t))
+    docx_paren_hits = _find_parenthetical_stuffing(docx_prose_numbered)
+    blocking_total += len(docx_paren_hits)
+    if docx_paren_hits:
+        rule_hits.append(
+            {
+                "code": "Prose_parenthetical_stuffing",
+                "description": "正文AI风格括号插注(非英文术语/缩略语定义的全角括号补充)",
+                "count": len(docx_paren_hits),
+                "hits": [{"paragraph": h["location"], "token": h["token"], "snippet": h["snippet"]} for h in docx_paren_hits],
+            }
+        )
 
     expectation_errors: list[str] = []
     if args.expect_figs is not None and len(fig_caps) != args.expect_figs:
