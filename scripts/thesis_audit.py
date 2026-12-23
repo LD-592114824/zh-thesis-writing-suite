@@ -86,6 +86,25 @@ def _find_parenthetical_stuffing(lines_with_ids: list[tuple[int, str]]) -> list[
     return hits
 
 
+def _is_allowed_table_cn_paren(inner: str) -> bool:
+    """Allow only compact units or explicit TBD placeholders inside table cells."""
+    s = inner.strip()
+    if "待填" in s:
+        return True
+    if s in {"元", "万元", "千元", "个", "条", "组", "次", "项", "%", "N", "A", "V", "W", "Hz", "kHz", "ms", "s", "mm", "m", "m/s", "A/s", "mm/s"}:
+        return True
+    return False
+
+
+def _find_table_parenthetical_stuffing(cells_with_ids: list[tuple[Any, str]]) -> list[dict[str, Any]]:
+    hits: list[dict[str, Any]] = []
+    for loc, text in cells_with_ids:
+        for m in re.finditer(r"（([^）]+)）", text):
+            if not _is_allowed_table_cn_paren(m.group(1)):
+                hits.append({"location": loc, "token": m.group(0), "snippet": text.strip()[:140]})
+    return hits
+
+
 def _write_json(output_path: Path, payload: dict[str, Any]) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -247,7 +266,25 @@ def cmd_audit_md(args: argparse.Namespace) -> int:
         }
     )
 
-    # Caption punctuation check: allow standard subfigure format "大标题：(a)子标题1；(b)子标题2", flag trailing periods or stray punctuation
+    # Table cell parenthetical stuffing audit (ban AI-style explanatory （...） in Markdown tables)
+    tbl_numbered = [
+        (ln, line)
+        for ln, line in enumerate(lines, 1)
+        if line.lstrip().startswith("|") and not re.match(r"^\|\s*[-:|\s]+\|$", line.strip())
+    ]
+    tbl_paren_hits = _find_table_parenthetical_stuffing(tbl_numbered)
+    blocking_total += len(tbl_paren_hits)
+    rule_results.append(
+        {
+            "code": "Table_parenthetical_stuffing",
+            "description": "表格单元格AI风格括号补充(非计量单位/待填标记的全角括号)",
+            "count": len(tbl_paren_hits),
+            "hits": [{"line": h["location"], "token": h["token"], "snippet": h["snippet"]} for h in tbl_paren_hits],
+        }
+    )
+
+    # Caption punctuation check: allow standard subfigure format "大标题：(a)子标题1；(b)子标题2",
+    # flag trailing periods, stray punctuation, and ANY full-width parentheses （...） anywhere in caption
     figs = re.findall(r"^\*\*(图\s*\d+\.\d+)\s+([^\*]+)\*\*", body, re.M)
     tbls = re.findall(r"^\*\*(表\s*\d+\.\d+)\s+([^\*]+)\*\*", body, re.M)
     bad_captions = []
@@ -255,11 +292,13 @@ def cmd_audit_md(args: argparse.Namespace) -> int:
         t_strip = t.strip()
         if t_strip.endswith(("。", ".", "；", ";", "，", ",")):
             bad_captions.append({"id": k, "title": t_strip})
+        elif re.search(r"[（）]", t_strip):
+            bad_captions.append({"id": k, "title": t_strip})
         elif "：(a)" in t_strip:
             main_part = t_strip.split("：(a)", 1)[0]
             if re.search(r"[。，；：]", main_part):
                 bad_captions.append({"id": k, "title": t_strip})
-        elif re.search(r"[。，；：、（）()]", t_strip):
+        elif re.search(r"[。，；：、()]", t_strip):
             bad_captions.append({"id": k, "title": t_strip})
     blocking_total += len(bad_captions)
 
@@ -509,6 +548,43 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
                 "description": "正文AI风格括号插注(非英文术语/缩略语定义的全角括号补充)",
                 "count": len(docx_paren_hits),
                 "hits": [{"paragraph": h["location"], "token": h["token"], "snippet": h["snippet"]} for h in docx_paren_hits],
+            }
+        )
+
+    # Table cell parenthetical stuffing audit on DOCX XML tables
+    docx_tbl_cells: list[tuple[str, str]] = []
+    for ti, tbl in enumerate(tbl_nodes, 1):
+        for ri, tr in enumerate(tbl.findall("w:tr", ns), 1):
+            for ci, tc in enumerate(tr.findall("w:tc", ns), 1):
+                cell_txt = "".join(x.text for x in tc.findall(".//w:t", ns) if x.text).strip()
+                if cell_txt:
+                    docx_tbl_cells.append((f"T{ti}R{ri}C{ci}", cell_txt))
+    docx_tbl_paren_hits = _find_table_parenthetical_stuffing(docx_tbl_cells)
+    blocking_total += len(docx_tbl_paren_hits)
+    if docx_tbl_paren_hits:
+        rule_hits.append(
+            {
+                "code": "Table_parenthetical_stuffing",
+                "description": "表格单元格AI风格括号补充(非计量单位/待填标记的全角括号)",
+                "count": len(docx_tbl_paren_hits),
+                "hits": [{"cell": h["location"], "token": h["token"], "snippet": h["snippet"]} for h in docx_tbl_paren_hits],
+            }
+        )
+
+    # Caption full-width parentheses audit on DOCX figure/table captions
+    bad_docx_caps = [
+        {"caption": c[:120]}
+        for c in fig_caps + tbl_caps
+        if re.search(r"[（）]", c)
+    ]
+    blocking_total += len(bad_docx_caps)
+    if bad_docx_caps:
+        rule_hits.append(
+            {
+                "code": "Caption_fullwidth_parens",
+                "description": "图表标题中禁止出现全角括号(含子标题内部)",
+                "count": len(bad_docx_caps),
+                "hits": bad_docx_caps,
             }
         )
 
