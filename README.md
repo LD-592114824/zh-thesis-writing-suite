@@ -27,6 +27,16 @@
 
 复制下列任一段，将方括号替换为自己的材料。使用普通聊天工具时，可以附上 [单文件表达指南](corpus/guide.md)。能读取仓库的 AI 可直接调用 `zh-thesis-writing-suite`。
 
+**可选 · 反防御性写作**　推荐使用 ChatGPT 写作时开启。默认关闭，其他模型也可按需使用。将下面的指令加在任一写作提示词前即可。用“关闭反防御性写作”可在当前任务中停用。
+
+```text
+本次使用 zh-thesis-writing-suite，并开启 anti-defensive-writing。
+先核对证据，突出最有依据的贡献，删去无根据的自我贬低、重复辩解和无关的过程叙述。
+保留关键局限、负向结果、比较基准和必要限定，准确区分已完成的工作与计划。
+```
+
+参阅[启用范围与改写示例](references/anti_defensive.md)。该选项用于模型写作，与可选审稿分别控制，无需修改命令行参数。
+
 ### 1. 按优质中文期刊的表达习惯精修
 
 ```text
@@ -129,6 +139,7 @@ python -X utf8 scripts/public_corpus.py --name 直接动词 --section 结果
 | `academic-writing-skills-zh-cn` | 学术衔接与引用审计官 | 控制段内 Given-to-New 递进、术语唯一与长短句节奏；调用 `audit_citations.py` 审计引用零错漏 |
 | `dissertation-polisher-zh` | **学术语体最高裁决者** | 锁死正式中文工科学位论文书面语，清零口水话、工程汇报腔及格式瑕疵 |
 | `humanizer-zh` | **受控去 AI 腔手术刀** | **仅限**剥离 AI 过渡套话、破折号、加粗清单与机械“首先/其次/最后”；**严禁**把学术动词改成日常口语 |
+| `anti-defensive-writing` *（可选，默认关闭）* | 反防御性写作 | 推荐 ChatGPT 写作时开启。突出已有证据支持的贡献，删去无依据的自我贬低和反复辩解，保留关键限制及负向结果 |
 | `paper-review-zh-cn` *(可选第 6 步)* | 导师/盲审把关官 | 终稿交付前模拟严格指导教授/评审视角排查论点-证据一致性 |
 
 ---
@@ -159,6 +170,8 @@ git clone https://github.com/LD-592114824/zh-thesis-writing-suite.git ~/.agents/
 - `academic-writing-skills-zh-cn` & `paper-review-zh-cn`（[WenyuChiou/academic-writing-skills](https://github.com/WenyuChiou/academic-writing-skills)）
 - `dissertation-polisher-zh`（[ChipsAhoyM/dissertation-polisher-zh](https://github.com/ChipsAhoyM/dissertation-polisher-zh)）
 - `humanizer-zh`
+
+可选的 `anti-defensive-writing` 需另行提供。将该技能的 `SKILL.md` 放在套件同级的 `anti-defensive-writing/` 目录或 `~/.codex/skills/anti-defensive-writing/`。没有文件访问能力时，可在对话中附上该技能原文和启用指令。公开仓库只含接入说明和适用边界。未安装不影响五个核心技能的使用。
 
 ### 3. 运行环境要求
 

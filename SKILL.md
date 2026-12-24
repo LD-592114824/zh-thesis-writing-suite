@@ -1,7 +1,7 @@
 ---
 name: zh-thesis-writing-suite
 description: >-
-  Orchestrates a five-skill plus optional peer-review workflow for writing,
+  Orchestrates five core skills with optional anti-defensive writing and peer review for writing,
   restructuring, comment-revising, and auditing Chinese engineering graduate
   theses, thesis proposals (开题报告), and literature reviews (文献综述).
   Locks strict formal academic register by prioritizing dissertation-polisher-zh
@@ -20,6 +20,14 @@ description: >-
 
 适用于各工科专业的学位论文、开题报告、文献综述与论文段落。以研究事实、学科定义和用户指定的格式为准。先让读者看清对象、动作、条件和判断，再调整措辞与节奏。作者写得准确自然的部分原样保留。
 
+### 可选技能的启用规则
+
+`anti-defensive-writing` 默认关闭。**推荐使用 ChatGPT 写作时按需开启**，模型名称不触发自动调用。仅当用户在当前写作任务中明确要求启用该技能、开启反防御性写作或直接要求消除防御性措辞时启用。以用户最近的明确指令为准，关闭后恢复基础流程。新任务不继承。讨论技能本身、引用示例、普通润色和单纯去 AI 腔均不触发。开关独立于可选审稿，适用于单句精修及模式 A、B、C。
+
+启用后先读[反防御性写作边界与示例](./references/anti_defensive.md)。通过技能目录按名称读取 `anti-defensive-writing`，或查找与本套件同级的 `anti-defensive-writing/SKILL.md`、`~/.codex/skills/anti-defensive-writing/SKILL.md`、`~/.agents/skills/anti-defensive-writing/SKILL.md`。也可使用用户直接提供的技能原文。缺失时说明未加载该技能，按套件现有规范继续，不中断写作。未开启时无需查找或加载。
+
+事实、引文、评价口径、用户指定的结构和学术语体规则优先。即使外部技能建议回避不占优的结果，也必须保留影响结论的局限、负向结果和必要限定。禁止事后更换基准、隐去主要指标或选择性报告。不能凭词表删除“仅”“未”“下降”。
+
 ## 使用范围
 
 - 改一句或一段时，直接按[句段精修与证据复核](./references/prose_revision.md)处理。默认返回可以入稿的文字。只在用户要求或有歧义时另列改动依据与待核事项。
@@ -37,6 +45,7 @@ description: >-
 | `academic-writing-skills-zh-cn` | 学术衔接与引用审计官 | 控制段内 Given-to-New 推进、术语唯一性与句长节奏；调用其 `scripts/audit_citations.py` 执行引用一致性与顺序编号核验 |
 | `dissertation-polisher-zh` | **中文学术语体最高裁决者** | **拥有最高语体优先级**；强制正式中文工科学位论文书面语，清零日常口语与工程汇报口吻，执行“本X”一致性、图题无标点、缩略语首现定义与公式规范 |
 | `humanizer-zh` | **受控去 AI 腔手术刀** | **权限严格受限**：仅用于清除 AI 腔与机械套话（空泛过渡词、虚假对比、破折号、加粗项目清单、“首先/其次/最后”堆砌），**严禁将正式学术动词或形容词改写为日常口语** |
+| `anti-defensive-writing` *（可选，默认关闭）* | 反防御性写作 | 推荐 ChatGPT 写作时开启。突出已有证据支持的贡献，删去无依据的自我贬低和反复辩解，保留关键限制及负向结果 |
 | `paper-review-zh-cn` *(可选第 6 步)* | 导师/盲审模拟把关官 | 成稿导出前或用户明确要求时，以严格指导教授/审稿人视角复核论证严密性、主张与证据边界以及跨章节一致性 |
 
 ### 冲突裁决总则（不可违反）
@@ -77,6 +86,8 @@ python -X utf8 ~/.agents/skills/zh-thesis-writing-suite/scripts/thesis_audit.py 
 1. 核对当前文档类型（文献综述 / 开题报告 / 学位论文章节）、真实实验数据、硬件参数、术语锁定表与待确认项；不确定之处标明“待确认”，绝不编造。
 2. 如为模式 B，运行 `extract-comments` 导出批注 JSON，逐条列出批注锚点与修改意图。
 3. 模式 A 涉及整篇重构或结构调整时，先输出章节大纲与核心改动清单，经用户确认后再动笔。
+
+**若开启反防御性写作**，在事实核对后先确定材料能支持的主要贡献及成立条件。按论证需要取舍过程细节。开题报告分别交代前期发现和拟检验的问题。批注修订与局部精修遵守原有改动范围。
 
 ### Step 2. 结构规划与文献缺口构建（`sci-introduction` + `researchwrite`）
 1. 围绕问题比较已有工作解决了什么、在什么条件下仍有局限。可按机理、方法或评价条件组织。文献确有分歧时写明依据，不强行构造地域或技术路线的对立。
@@ -122,6 +133,8 @@ python -X utf8 ~/.agents/skills/zh-thesis-writing-suite/scripts/thesis_audit.py 
    - 参考文献每条独立分段（双换行），图片占位或插图使用空 alt `![](...)` 防止 Word 出现双图题。
 
 ### Step 4. 修改前后核对与审计
+
+若开启反防御性写作，回查原稿的重要反例、主要指标和必要限定是否仍在，确认没有把局部结果夸大成整体优势，也没有把研究计划写成已验证的贡献。审稿与回复阶段逐项回答实质问题。
 
 连读整节，逐组复核编号小标题、隐性分点和碎片化小节。审计中的“结构复核”给出组数，“提示”定位起止行或段。无章节标题的片段可传 `--section 研究现状`。仅在模板明确要求列项的片段使用 `--allow-lists`。默认将段首全角序号交给结构复核，必要编号不作括号解释处理。改后检查原条目中的事实、引文和交叉引用是否完整。
 
