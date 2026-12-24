@@ -1,0 +1,49 @@
+# 表达分层、本地运行与质量评测
+
+## 选样口径
+
+先使用 corpus_bridge 的既有选用规则。Q1 优先，Q2 须按来源与用途择优，Q3、Q4、未核实、评测专用和淘汰材料只读。公开数据按段号关联，不能以公开标签替代本机权限。句段窗口要求同篇、同节、同标准章节、双向相邻、逐段合格。索引覆盖没有黄色标注的正文。
+
+prose_quality_corpus 记录八项可解释的代理特征。句段完整看标点和抽取残留，凝练看句长与重复，动作看已知谓词，修饰看长定语，具体信息看定量或多因素比较，衔接看承接线索，语气看评价与证据是否共现，可迁移看上下文与是否为公式引导。每项 0 或 1，不代表人工评分。术语复现、公式、短句和特殊学科写法都可能影响匹配。满足基本完整与上下文等条件后，在各分组内先取约 6% 核心候选，再取约 19% 优先候选，每篇分别至多 5 和 14 段。不足时留空。其余合格段照常检索。选用时还要判断该段是否写得自然准确。
+
+writing_intent_retrieval 将 24 类旧线索映射为 15 种读者问题。向量、词面、章节、意图、表达特征及期刊分区共同排序，抑制近重复，每篇至多一个中心段。自动线索可能把普通转折误判为收益与代价。要确认基准、两项变化及方向，再决定是否使用。科研写作不限于这些意图或表达操作。
+
+## 可选环境
+
+通用命令仅用 Python 3.10+ 标准库。增强版可在单独的 Python 3.12 虚拟环境安装以下组合。模型请自行核对使用许可，勿将权重、向量和个人数据提交仓库。
+
+```bash
+python -m pip install "numpy>=2,<3" onnxruntime tokenizers==0.22.2 stanza==1.12.0 torch==2.9.1 transformers==4.57.3
+python scripts/generate.py --db local/body.sqlite3 index --model-dir local/bge --vectors local/vectors.npz --csv local/features.csv
+python scripts/generate.py --db local/body.sqlite3 select 收益代价 --query "同一基准下的改善和代价" --model-dir local/bge --vectors local/vectors.npz --benchmark --text
+python scripts/chinese_syntax_analysis.py local/draft.txt --model local/stanza
+```
+
+向量示例使用 [BGE 中文小模型的 ONNX 转换](https://huggingface.co/Xenova/bge-small-zh-v1.5)。将 tokenizer.json 与 onnx/model_quantized.onnx 放在同一 bge 目录。使用首词元向量、归一化与余弦相似度，长段只编码前 512 个词元，词面仍读整段。更换模型、增加或修改合格原文须重建。查询时重查资格与文本摘要，撤回的段落不会因缓存被召回。语义相似不证明参考段适用。
+
+句法示例使用 [Stanza 简体中文资源](https://huggingface.co/stanfordnlp/stanza-zh-hans/tree/v1.12.0/models)。按 Stanza 1.12.0 的资源目录准备 resources.json 和 zh-hans 子目录，分词用 gsdsimp，词性、词形与依存分析用 gsdsimp_nocharlm，预训练词向量用 fasttext157。离线加载。对照原句检查主语、谓词、修饰语中心、介词附着和依存距离。长距离不等于错误，公式、特殊符号与专业复合词可能切错。不要用解析结果自动拆分术语。
+
+## 改稿对
+
+```bash
+python scripts/revision_pair_corpus.py local/pairs.db --seed
+python scripts/revision_pair_corpus.py local/pairs.db --add local/pair.json
+python scripts/revision_pair_corpus.py local/pairs.db --approved 条件比较
+python scripts/revision_pair_corpus.py local/pairs.db --revoke 记录编号
+```
+
+记录须含来源、类型、意图、原稿、改稿、理由。类型取作者、导师、机器或自拟。仅有可靠的人工改稿来源、明确许可及确认依据才可设置“人工原改”和“许可模仿”为 true。脚本校验声明，无法证明声明真伪。禁止将 AI 自改稿冒充导师修订。相同前后文组合不得重复录入。撤回后记录保留并停止选用。seed 只导入自拟例句，不自动批准。使用 select 时可加 `--pairs local/pairs.db --text`。基准模式完全停用改稿对。
+
+## 180 项评测
+
+[测试场景](../corpus/scenarios.tsv) 全为自拟。20 个工程场景按 10 种任务交叉组合，180 项并非 180 个独立实验。涉及文献的编号只是合成占位符。覆盖中文句法重构 30、名词化改写 20、背景意义 15、文献综述 15、试验方法 20、数据图表 20、机理解释 15、结论创新点 15、冗余压缩 20、跨章一致性 10。语料按论文编号哈希固定留出约一成，彼此相邻的段落不会跨组。普通检索仍可访问所有合格段落。做真实论文留出测试时必须开启 --benchmark 并用 --exclude 显式排除目标论文。合成题并不评估对留出论文的预测精度。
+
+```bash
+python scripts/writing_benchmark.py tasks
+python scripts/run_benchmark.py --out local/run1 --baseline local/old/SKILL.md --port 19137 --model local --model-dir local/bge --vectors local/vectors.npz --db local/body.sqlite3
+python scripts/writing_benchmark.py score --folder local/run1/blind
+```
+
+运行前准备好 5805639 版本的 SKILL.md，以及只在本机处理输入、已关闭思考文本输出的兼容服务。仅使用已有权限允许提供原段的服务。程序先通过原段选取表达操作，按意图复用观察。每次运行用新目录，更换模型或种子不复用缓存。断点续跑要求提示摘要相同。脚本每题分别生成 A 基础提示，B 旧版 Step 3 精修指令，C 新版事实与生成指令，D 加例文比读，E 在 D 后新请求审读，F 在 D 后新请求审读并叠加反防御性写作原则。F 仅在专项测试中激活，普通写作默认关闭。B 与 F 为指令消融，不代表完整外部技能执行。E 与 F 默认同一模型、不同请求。C 至 F 使用预制事实，不能据此断言自动抽取质量。
+
+可用其他模型产生的同格式输出单独建组。使用 `python scripts/writing_benchmark.py blind --outputs local/outputs.json --folder local/blind2` 随机匿名化。输入格式为 `{"T01-01":{"A":"实际输出一","B":"实际输出二"}}`。不要把解码表 key.json 交给评分人。只把 ratings.csv 交给获授权的评阅者，按 1 至 5 分评事实、自然度、动词与句法、信息密度、连贯性、语气与边界。5 表示无需修改，3 表示有实质问题但可修正，1 表示不可采纳。优先判定事实准确，再比较其余维度。缺失评分不作胜负判断。多名评者分开保存。不要把自动审查项减少称为用户偏好或 AI 检测通过。

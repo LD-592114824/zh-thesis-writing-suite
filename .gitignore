@@ -23,5 +23,12 @@ corpus/*
 !corpus/papers.csv
 !corpus/paragraphs.csv
 !corpus/examples.tsv
+!corpus/generation.csv
+!corpus/scenarios.tsv
+*.npz
+*.gguf
+*.onnx
+*.pt
+*.partial
 !corpus/discourse.csv
 !corpus/calibration.csv
