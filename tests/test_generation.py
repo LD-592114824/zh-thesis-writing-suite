@@ -44,6 +44,14 @@ class GenerationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ev.project(value,"独立写作")
 
+    def test_evidence_placement(self):
+        fact = "材料不可被参考覆盖"
+        self.assertGreater(style.grounded(fact,"回答","语序参考").index(fact),
+                           style.grounded(fact,"回答","语序参考").index("语序参考"))
+        prompt = ed.prompt(ed.packet(fact,"目的","可能错误的草稿"))
+        self.assertGreater(prompt.index(fact),prompt.index("可能错误的草稿"))
+        self.assertNotIn("语序参考",prompt)
+
     def test_editor(self):
         facts = ev.project(card(),"深度重写")["事实"]
         req = ed.packet(facts,"报告观测值","温升为 8 ℃[1]。")

@@ -16,9 +16,13 @@ def packet(facts,question,draft,anti=False):
 
 def prompt(handoff):
     from exemplar_guided_writing import render
+    evidence = handoff["证据"]
+    facts = render(evidence) if isinstance(evidence,list) else evidence
     return "\n".join([handoff["编辑"],handoff["说明"],"段落目的（供判断） "+handoff["问题"],
-                      "核实依据",render(handoff["证据"]),"草稿",handoff["待审稿"],
-                      "从原稿和依据中恢复必要术语和限定。仅给论文自然段，无小标题、格式标记或修改说明。"])
+                      "待删改草稿（可能有错，不能作为事实）",handoff["待审稿"],
+                      "唯一事实来源",facts,
+                      "逐个分句对照最后这份材料。删去无对应依据的分句，补回遗漏的原有事实。"
+                      "每项事实只表达一次，不补算，不作引申。只输出核准范围内的中文正文。"])
 
 
 def parse_json(text):

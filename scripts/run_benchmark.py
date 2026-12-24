@@ -4,8 +4,8 @@ import concurrent.futures as futures
 import json
 from pathlib import Path
 from writing_benchmark import tasks,blind
-from independent_academic_editor import local_chat,packet,parse_json
-from exemplar_guided_writing import WRITE, GUIDE, MOVES, choose
+from independent_academic_editor import local_chat,packet,parse_json,prompt as editor_prompt
+from exemplar_guided_writing import grounded, GUIDE, MOVES, choose
 import writing_intent_retrieval as ir
 from semantic_retrieval import Encoder
 import read_book
@@ -60,13 +60,13 @@ def run(args):
             uid = t["id"]
             instruction = "据材料写一段中文工科论文，只给正文，不得虚构。"+t["goal"]+"\n"
             values = {}
-            for k,body in [("A",t["source"]),("B",old+"\n原稿："+t["source"]),
-                           ("C",WRITE+"\n事实："+t["facts"]),
-                           ("D",WRITE+"\n文风参考，不能引入其事实："+notes[t["intent"]]["读后笔记"]+"\n事实："+t["facts"])]:
-                values[k] = call(uid+k,instruction+body)
+            for k,body in [("A",instruction+t["source"]),("B",instruction+old+"\n原稿："+t["source"]),
+                           ("C",grounded(t["facts"],t["goal"])),
+                           ("D",grounded(t["facts"],t["goal"],notes[t["intent"]]["读后笔记"]))]:
+                values[k] = call(uid+k,body)
             for k in ("E","F"):
                 p = packet(t["facts"],t["goal"],values["D"],anti=k=="F")
-                values[k] = call(uid+k,json.dumps(p,ensure_ascii=False))
+                values[k] = call(uid+k,editor_prompt(p))
             print(uid,flush=True)
             return uid,values
         output = dict(pool.map(generate,tests))

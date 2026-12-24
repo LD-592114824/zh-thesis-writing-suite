@@ -1,7 +1,7 @@
 ---
 name: zh-thesis-writing-suite
 description: >-
-  Version 2.0. Evidence-led Chinese engineering prose, intent retrieval and editing.
+  Version 2.0.1. Evidence-led Chinese engineering prose, intent retrieval and editing.
   Orchestrates five core skills with optional anti-defensive writing and peer review for writing,
   restructuring, comment-revising, and auditing Chinese engineering graduate
   theses, thesis proposals (开题报告), and literature reviews (文献综述).
@@ -27,8 +27,8 @@ description: >-
 
 - 先定改动深度。轻度润色和学术精修保留作者原句作为参照。深度重写与独立写作先提取并复核事实，起草时关闭原文，保留术语、原始数据、出处与证据边界。未授权重构时不得扩大改动范围。
 - 先明确读者此处需要知道什么，再依表达意图比较不同作者的写法。观察具体谓语、主语承接、修饰范围、数字与参照物的距离。范文只能影响表达，不能贡献研究事实。话题相同但写法不合适时弃用。没有可用原文时从材料直接写。
-- 句间承接必须有证据。决定下一句该补什么，何处可以结束。允许不设置总起句、结尾评价或形式对称的分项。保留足以复现方法的次序和必要编号。
-- 审读时另起无历史上下文，只给核准事实、读者问题和待审正文。在本机没有独立通道时改用同上下文复读并如实说明。用原材料核对两稿，按句择优，错误的改写直接退回。未经核对的模型输出只是候选稿。
+- **起草前先定最后一个有依据的判断。** 逐项核对“对象、关系、范围、状态”，把同一对象的事实合写。可以调换陈述顺序，不能调换事实的方向或承担动作的对象。每个新分句须能指出材料中相应的关系。不要为连贯添加机理、效果或下一步建议。原文只报关系时，写到关系为止。句间承接必须有证据。决定下一句该补什么，何处可以结束。允许不设置总起句、结尾评价或形式对称的分项。保留足以复现方法的次序和必要编号。
+- 审读时另起无历史上下文，只给核准事实、读者问题和待审正文。在本机没有独立通道时改用同上下文复读并如实说明。用原材料核对两稿，按句择优，错误的改写直接退回。若编辑稿引入新判断，沿材料逐句恢复。若原句已经准确、没有证据支持扩写，直接沿用原句。未经核对的模型输出只是候选稿。
 
 ### 原有三个表达复核模块
 
