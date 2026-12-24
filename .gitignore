@@ -6,3 +6,20 @@ __pycache__/
 .DS_Store
 Thumbs.db
 backups/
+!references/expression.json
+# Personal manuscripts and local-only corpora
+*.sqlite*
+*.db
+*.pdf
+*.zip
+*.jsonl
+*.doc
+*.log
+local/
+private/
+corpus/*
+!corpus/README.md
+!corpus/guide.md
+!corpus/papers.csv
+!corpus/paragraphs.csv
+!corpus/examples.tsv

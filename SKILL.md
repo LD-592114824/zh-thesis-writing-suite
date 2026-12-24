@@ -11,7 +11,7 @@ description: >-
   academic thesis/proposal/review with the five-skill workflow, eliminate
   colloquialisms (口水话) and engineering-report tone (工程汇报腔), revise Word
   commented drafts with same-class sweeps, or invoke "五技能组合", "五技能写作",
-  "五技能分工", or "中文学位论文写作套件".
+  "五技能分工", or "中文学位论文写作套件". Use for 中文工科表达精修、模仿优质期刊行文、语料辅助写作、去 AI 味。
 ---
 
 # 中文工科学位论文五技能写作套件（zh-thesis-writing-suite）
@@ -52,7 +52,7 @@ description: >-
 
 ## Quick Start
 
-所有脚本支持 `python -X utf8`（或 `uv run`，脚本内置 PEP 723 头且仅依赖 Python 标准库），结果一律写入 `--output` 指定文件，终端仅打印摘要：
+使用 Python 3.10+。语料工具默认向终端输出，原有 thesis_audit.py 子命令需指定 --output。先尝试公开检索，使用本地全文时按接入指南设置数据库。
 
 ```bash
 # 1. 提取 Word 批注（模式 B）
@@ -81,6 +81,12 @@ python -X utf8 ~/.agents/skills/zh-thesis-writing-suite/scripts/thesis_audit.py 
 2. 综述段落只评述已有研究及其客观不足，不提前夹带“本文已经做了……”的汇报式推销；在文末或切入点段自然衔接到后续章节。
 3. 为每章配置简明导语段与承上启下收尾句，保证整篇论证链闭环（控制语境之外避免滥用“闭环”二字）。
 
+### Step 2.5 中文表达检索与改写（所有工科专业，模式 A、B、C）
+
+1. 读取 [中文表达精修](./references/chinese_expression.md)，优先检查动词搭配、指代和语序。读 [公开表达语料库](./corpus/README.md) 和 [自拟改写](./corpus/examples.tsv)。例如运行 `python -X utf8 scripts/public_corpus.py --name 直接动词 --section 结果`。没有命令行时参考 [单文件指南](./corpus/guide.md)。公开数据不含期刊原段，自拟例句不得作为证据。
+2. 已接入授权数据库时，另读 [全文协同写作](./references/fulltext.md)，按篇或按节查看连续正文。检索范围包括没有标签的合格段落。仅在允许处理原文的本地环境使用 --text，不将论文全文或私有文稿发送给外部模型。
+3. 根据目标学科和证据独立成句，保留准确自然的原句。说明实际使用的公开资料、本地原段或统计范围，避免把检索命中称为已读。缺少数据库、脚本或其他依赖时说明未执行的检查，不虚构结果。
+
 ### Step 3. 五技能协同起草或精修（语体最高优先级锁死）
 开始改写前，先查阅 [references/register_and_formatting_rules.md](./references/register_and_formatting_rules.md)，同步执行以下四条红线：
 1. **语体锁死（`dissertation-polisher-zh`）**：通篇使用正式客观第三人称工科学术书面语；清零“我们/本人”、口水话与工程汇报词（如“定版/联调/交付/验收/跑通/汇报/工作范围/排期/节点”）；清零内部实验日志代号、脚本名、显卡型号与本地磁盘路径。
@@ -92,6 +98,9 @@ python -X utf8 ~/.agents/skills/zh-thesis-writing-suite/scripts/thesis_audit.py 
    - 参考文献每条独立分段（双换行），图片占位或插图使用空 alt `![](...)` 防止 Word 出现双图题。
 
 ### Step 4. 自动化多维审计与归零修复
+
+先用 `scripts/corpus_bridge.py lint draft.md` 检查冗语、主语、重复句首与量值表述，并在可用时用 `overlap draft.md` 对照全文。两项均为编辑提示，结合上下文决定。核对修改前后的术语、数据、条件、否定、因果强度及引文归属。以下原有强制检查继续执行。
+
 1. 运行 `scripts/thesis_audit.py audit-md`（如有课题专属禁用词如旧型号、旧采样率、内部代号，通过 `--custom-ban` 传入 JSON 规则文件）。
 2. 运行 `academic-writing-skills-zh-cn/scripts/audit_citations.py` 检查正文引用与参考文献表的一致性、顺序编号与孤立条目。
 3. 若任一阻塞项（口语黑名单、工程汇报黑名单、AI 腔、禁用词、箭头 `→`、相对位置图表引用、引用错漏）命中数 > 0，**必须定位修复并重新编译与复检，直至全部归零**。

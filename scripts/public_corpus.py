@@ -1,0 +1,65 @@
+"""Search the redistributable index and original teaching examples, offline."""
+import argparse
+from collections import Counter
+import csv
+import json
+from pathlib import Path
+import statistics
+
+from corpus_bridge import RULES
+
+DATA = Path(__file__).resolve().parents[1] / "corpus"
+
+
+def table(name):
+    with (DATA / name).open(encoding="utf-8-sig", newline="") as stream:
+        yield from csv.DictReader(stream, delimiter="\t" if name.endswith(".tsv") else ",")
+
+
+def search(name=None, section="", ci="", paper="", include_readonly=False, limit=3):
+    papers = {p["篇号"]: p for p in table("papers.csv")}
+    result = {"数据类型": "公开表达特征和自拟示例，未读取论文原文"}
+    pool = [r for r in table("paragraphs.csv")
+            if (include_readonly or r["用途"] == "候选")
+            and (not paper or r["篇号"] == paper.upper())
+            and (not ci or r["CI最高分区"] == ci)
+            and section in r["标准章节"]]
+    if name:
+        pool = [r for r in pool if name in r["表达标签"].split("|")]
+    result["匹配篇数"] = len({r["篇号"] for r in pool})
+    result["匹配段数"] = len(pool)
+    result["其中只读段数"] = sum(r["用途"] == "只读" for r in pool)
+    valid = [r for r in pool if r["用途"] == "候选"]
+    counts = Counter(t for r in valid for t in r["表达标签"].split("|") if t)
+    result["候选表达频次"] = dict(counts.most_common())
+    result["候选段长中位数"] = statistics.median(int(r["字符数"]) for r in valid) if valid else None
+    if name:
+        rule = next(r for r in RULES if r["name"] == name)
+        result["编辑建议"] = rule["note"]
+        result["自拟对照（与论文无关）"] = next(
+            r for r in table("examples.tsv") if r["表达"] == name)
+    seen, matches = set(), []
+    for r in sorted(pool, key=lambda r: (r["用途"] != "候选",r["CI最高分区"],r["段号"])):
+        if r["篇号"] in seen:
+            continue
+        seen.add(r["篇号"])
+        matches.append({**papers[r["篇号"]], **r})
+        if len(matches) >= limit:
+            break
+    result["来源定位（每篇至多一段）"] = matches
+    return result
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--name", choices=[r["name"] for r in RULES])
+    cli.add_argument("--section", default="")
+    cli.add_argument("--paper", default="")
+    cli.add_argument("--ci", default="", choices=["Q1", "Q2", "Q3", "Q4"])
+    cli.add_argument("--include-readonly", action="store_true", help="同时列出只读段定位，排除于文风统计之外")
+    cli.add_argument("--limit", type=int, default=3, choices=range(1, 101), metavar="1..100")
+    print(json.dumps(search(**vars(cli.parse_args())), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
