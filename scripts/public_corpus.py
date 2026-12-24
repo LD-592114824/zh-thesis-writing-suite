@@ -5,6 +5,7 @@ import csv
 import json
 from pathlib import Path
 import statistics
+import syntax_examples
 
 from corpus_bridge import RULES
 from discourse import TIPS
@@ -20,7 +21,7 @@ def table(name):
         yield from csv.DictReader(stream, delimiter="\t" if name.endswith(".tsv") else ",")
 
 
-def search(name=None, section="", ci="", paper="", include_readonly=False, limit=3, flow=None, style=None, intent=None, tier=None, benchmark=False):
+def search(name=None, section="", ci="", paper="", include_readonly=False, limit=3, flow=None, style=None, intent=None, tier=None, benchmark=False, syntax=None):
     papers = {p["篇号"]: p for p in table("papers.csv")}
     result = {"数据类型": "公开表达特征和自拟示例，未读取论文原文"}
     pool = [r for r in table("paragraphs.csv")
@@ -39,6 +40,10 @@ def search(name=None, section="", ci="", paper="", include_readonly=False, limit
         result["选样说明"] = "机器初筛，需复核语境和表达。"
         if intent:
             result["写作问题"] = INTENTS[intent][0]
+    if syntax:
+        tags = {r["段号"]:r for r in table("syntax.csv") if syntax in r["句法线索"].split("|")}
+        pool = [{**r,**tags[r["段号"]]} for r in pool if r["用途"]=="候选" and r["段号"] in tags]
+        result["句法观察（机器初筛）"] = syntax_examples.TIPS[syntax]
     if style:
         records = {r["段号"]:r for r in calibration.public() if style in r["语体线索"].split("|")}
         pool = [{**r,**records[r["段号"]]} for r in pool if r["段号"] in records and r["用途"]=="候选"]
@@ -77,6 +82,7 @@ def main():
     cli.add_argument("--tier",choices=list(TIERS))
     cli.add_argument("--benchmark",action="store_true")
     cli.add_argument("--name", choices=[r["name"] for r in RULES])
+    cli.add_argument("--syntax",choices=list(syntax_examples.TIPS))
     cli.add_argument("--style",choices=list(calibration.TIPS),help="按语体线索查找写作候选段")
     cli.add_argument("--flow",choices=list(TIPS),help="同节连续段落的公开定位，不含论文原文")
     cli.add_argument("--section", default="")

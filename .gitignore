@@ -24,6 +24,7 @@ corpus/*
 !corpus/paragraphs.csv
 !corpus/examples.tsv
 !corpus/generation.csv
+!corpus/syntax.csv
 !corpus/scenarios.tsv
 *.npz
 *.gguf

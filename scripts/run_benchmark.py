@@ -1,5 +1,6 @@
 """Run a local prompt ablation. Uses authorized text only in a separate stylistic reading pass."""
 import argparse
+import review_policy
 import concurrent.futures as futures
 import json
 from pathlib import Path
@@ -66,7 +67,10 @@ def run(args):
                 values[k] = call(uid+k,body)
             for k in ("E","F"):
                 p = packet(t["facts"],t["goal"],values["D"],anti=k=="F")
-                values[k] = call(uid+k,editor_prompt(p))
+                issues = parse_json(call(uid+k+"-review",editor_prompt(p)))
+                decision = review_policy.resolve(values["D"],issues,p["权限"])
+                instruction = review_policy.master(p,decision)
+                values[k] = call(uid+k,instruction) if instruction else values["D"]
             print(uid,flush=True)
             return uid,values
         output = dict(pool.map(generate,tests))

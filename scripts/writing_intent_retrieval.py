@@ -40,7 +40,7 @@ def similarity(a,b):
 
 
 def retrieve(records, intent, query="", section="", encoder=None, limit=4, exclude=(), q1=False,
-             benchmark=False):
+             benchmark=False, syntax=None):
     goal = INTENTS[intent][0]
     vec = encoder.search(goal+" "+query) if encoder else {}
     words = grams(query or goal)
@@ -50,7 +50,11 @@ def retrieve(records, intent, query="", section="", encoder=None, limit=4, exclu
         if (r["blocked"] or r["paper"] in exclude or (q1 and r["ci"]!="Q1")
                 or (benchmark and x["fold"]=="留出")):
             continue
+        if syntax and syntax not in x.get("syntax",[]):
+            continue
         match = intent in x["intents"]
+        if syntax and not match:
+            continue
         semantic = vec.get(r["id"],0)
         lexical = similarity(words, x["terms"])
         same = bool(section and section in r["standard"]+r["section"])
@@ -72,6 +76,6 @@ def retrieve(records, intent, query="", section="", encoder=None, limit=4, exclu
             continue
         selected.append(x["terms"])
         out.append({"段号":r["id"],"篇号":r["paper"],"命中线索":match,"分区":r["ci"],
-                    "章节":r["section"],"语义":round(sem,4) if encoder else None,
+                    "句法线索":x.get("syntax",[]),"章节":r["section"],"语义":round(sem,4) if encoder else None,
                     "词面":round(lex,4),"分层":x["tier"],"同节段号":x["window"]})
     return out
