@@ -9,6 +9,11 @@ import sqlite3
 import unicodedata
 from urllib.parse import quote
 
+if __package__:
+    from . import prose_review
+else:
+    import prose_review
+
 
 def clean(text):
     return "".join(c for c in unicodedata.normalize("NFKC", text or "").casefold()
@@ -107,37 +112,13 @@ def usage(con, args):
     return {"范围":len(rows),"说明":"同一段只计一次。频数用于查找自然用法，不代表规范或优劣。","表达检索":result}
 
 
-CHECKS = [
-    (r"值得注意的是|不难发现|毋庸置疑|众所周知|显而易见|可以清晰地看出|综上所述|总而言之", "删去提示语后检查实义是否完整", "观测判断"),
-    (r"对[^，。；\n]{1,34}进行(?:了)?(?:深入|全面|详细|系统|进一步|相关|相应|定量|定性)*(?:的)?(?:分析|比较|研究|探讨|验证|计算|讨论|测量|考察)", "试用动词直接带宾语，保留有实际含义的修饰语", "直接动词"),
-    (r"通过[^。；\n]{1,42}[，,]\s*使(?:得)?|基于[^，。；\n]{1,20}通过|通过对[^。；，]{1,32}的(?:对比)?(?:分析|研究)[，,]?可以", "核对主语及介词层级，明确什么发生变化", "介词与主语"),
-    (r"呈现出?了?[^，。；\n]{1,12}(?:的趋势|的态势)|有着?一定(?:程度)?的(?:提高|下降|改善)|实现了[^，。；\n]{1,12}(?:提升|降低|提高|缩短)|出现了(?:增加|下降|降低)", "可否用具体量作主语并直接写变化方向", "随量变化"),
-    (r"是因为[^。；，]{1,40}导致的|原因(?:主要)?是由于|之所以[^。；\n]{1,30}的原因|可能是因为[^，。；\n]{1,20}所致", "检查重复因果标记，保留原有不确定性", "原因语气"),
-    (r"奠定了.{0,10}基础|提供了.{0,10}支撑|具有.{0,12}意义|充分(?:验证|证明)|显著(?:提升|增强|改善|优于)|极大地|有效地提升", "确认有相应证据，避免自行加强因果、显著性或适用范围", "转折限定"),
-    (r"由[图表]\s*[\d.]+可[知见][，,]?(?:结果表明|可以看出)|如图[^，。；\n]{1,10}所示[，,]可以看出", "同一处保留一次图表定位即可", "引图述表"),
-    (r"(?:提高|降低|下降|增加|减小)(?:了|至)?\s*\d+(?:\.\d+)?[%％]", "核对终值、相对变化与百分点，勿自动替换", "变化量"),
-]
-
-
 def lint(args):
-    findings, recent = [], []
-    for i,line in enumerate(args.draft.read_text(encoding="utf-8-sig").splitlines(),1):
-        if re.match(r"^#+\s*(?:[\d.]+\s*)?(?:参考文献|References)\s*$",line.strip(),re.I):
-            break
-        if not line.strip() or line.lstrip().startswith(("#","|","$$")):
-            continue
-        for pattern,note,kind in CHECKS:
-            for m in re.finditer(pattern,line):
-                findings.append({"行":i,"片段":m.group(),"复核":note,"可查":kind})
-        for sentence in re.split(r"[。！？]",line):
-            if not sentence.strip():
-                continue
-            opener = re.match(r"本文|本研究|通过|基于|结果表明|此外|同时|由图|由表|为了|可以看出|如图",sentence.strip())
-            key = opener.group() if opener else ""
-            if key and recent[-2:]==[key,key]:
-                findings.append({"行":i,"片段":key,"复核":"连续三句同一起笔，检查能否承接上句主语或直接陈述指标。"})
-            recent.append(key)
-    return {"性质":"编辑提示，需结合上下文判断。不得为清零改动事实。","提示数":len(findings),"提示":findings}
+    draft = args.draft.read_text(encoding="utf-8-sig")
+    report = prose_review.review(prose_review.markdown_blocks(draft))
+    if getattr(args, "before", None):
+        before = args.before.read_text(encoding="utf-8-sig")
+        report["改稿对照"] = prose_review.compare(before, draft)
+    return report
 
 
 def score(r, task):
@@ -294,7 +275,9 @@ def main():
     use.add_argument("--q1",action="store_true")
     use.add_argument("--confirmed",action="store_true")
     use.add_argument("--section")
-    subs.add_parser("lint").add_argument("draft",type=Path)
+    check = subs.add_parser("lint")
+    check.add_argument("draft",type=Path)
+    check.add_argument("--before",type=Path,help="原始 Markdown，比较量值、限定语和引文等线索")
     scan = subs.add_parser("overlap")
     scan.add_argument("draft", type=Path)
     scan.add_argument("--width", type=int, default=20)

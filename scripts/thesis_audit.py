@@ -28,6 +28,11 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from . import prose_review
+else:
+    import prose_review
+
 
 BUILTIN_RULES: list[tuple[str, str, str]] = [
     ("B1_first_person_plural", "第一人称复数(我们)", r"我们"),
@@ -53,6 +58,23 @@ BUILTIN_RULES: list[tuple[str, str, str]] = [
         r"详见独立提交|工作范围|考核指标|定版|泛化审计|联调|验收|交付|汇报|本人|攻关|代码包|落地|需求|排期|节点",
     ),
 ]
+
+
+def _blocking_rules(strict_style: bool):
+    """Retain the historical checks on request. User bans always apply separately."""
+    for code, desc, pattern in BUILTIN_RULES:
+        if not strict_style:
+            if code in {"A2_ai_fillers", "A3_not_only_but_also", "R4_first_second_last",
+                        "R7_vague_verbs", "Non_control_closed_loop"}:
+                continue
+            if code == "Engineering_report_tone":
+                pattern = r"详见独立提交|定版|泛化审计|汇报|本人|攻关|代码包|排期|阶段验收|项目交付|完成联调|工程落地"
+            if code == "Colloquial_speech":
+                # Avoid altering technical expressions such as 逼近、几乎处处、硬性约束.
+                pattern = r"(?<!获)(?<!取)(?<!测)(?<!求)得多(?!个|组|种|项|条|次|维|层|点|路|通道)|硬条件|留足|最后关口|跑通|更要|便将|极易爆发|爆发的|尚缺(?!乏)|可以看到|很(?:大|小|高|低|难|易|容易|快|慢|多|少|强|弱)|非常(?!规)|搞|弄|踩坑|打通|吃掉|兜底|托底|把关|直接把|拿来|差不多|基本上|不过，"
+            if code == "B7_relative_fig_tbl_ref":
+                pattern = r"上图(?!像)|下图(?!像)|[上下]表(?!面|层|皮|现|达|征|述)"
+        yield code, desc, pattern
 
 
 def _is_allowed_cn_paren(inner: str) -> bool:
@@ -130,7 +152,7 @@ def _split_body_and_refs(text: str, refs_heading: str | None) -> tuple[str, str]
         idx = text.find(refs_heading)
         if idx != -1:
             return text[:idx], text[idx:]
-    m = re.search(r"^##\s*(?:\d+\s*)?参考文献\s*$", text, re.M)
+    m = re.search(r"^#{1,6}\s*(?:\d+\.?\s*)?(?:参考文献|References|Bibliography)\s*$", text, re.M | re.I)
     if m:
         return text[: m.start()], text[m.start() :]
     return text, ""
@@ -225,9 +247,9 @@ def cmd_audit_md(args: argparse.Namespace) -> int:
         print(f"ERROR: Markdown file not found: {md_path}", file=sys.stderr)
         return 1
 
-    text = md_path.read_text(encoding="utf-8")
+    text = md_path.read_text(encoding="utf-8-sig")
     body, refs = _split_body_and_refs(text, args.refs_heading)
-    all_rules = BUILTIN_RULES + _load_custom_ban(args.custom_ban)
+    all_rules = list(_blocking_rules(args.strict_style)) + _load_custom_ban(args.custom_ban)
 
     lines = body.splitlines()
     rule_results: list[dict[str, Any]] = []
@@ -344,6 +366,8 @@ def cmd_audit_md(args: argparse.Namespace) -> int:
 
     payload = {
         "markdown": str(md_path),
+        "strict_style": args.strict_style,
+        "editorial_review": prose_review.review(prose_review.markdown_blocks(body), max_len=max_len),
         "body_cjk_chars": cjk_chars,
         "figures_count": len(figs),
         "tables_count": len(tbls),
@@ -374,6 +398,7 @@ def cmd_audit_md(args: argparse.Namespace) -> int:
         f"Audit {status} | CJK={cjk_chars} | Figs={len(figs)} | Tbls={len(tbls)} | "
         f"Eqs={len(numbered_eqs)} | Refs={ref_entries} | Report: {out_path}"
     )
+    print(f"Editorial review: {payload['editorial_review']['提示数']} advisory findings (not blocking).")
     if blocking_total > 0 and not args.no_fail:
         return 1
     return 0
@@ -453,6 +478,8 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     payload = {
         "success": True,
         "markdown": str(md_path),
+        "strict_style": args.strict_style,
+        "editorial_review": prose_review.review(prose_review.markdown_blocks(body), max_len=max_len),
         "target_requested": str(target_path),
         "written_path": str(written_path),
         "size_bytes": written_path.stat().st_size,
@@ -495,6 +522,11 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
             if any(re.match(r"^\[1\]\s+", line) for line in lookahead):
                 ref_start_idx = idx
 
+    if ref_start_idx is None:
+        # Also handle author-year bibliographies. Prefer the last heading over a TOC entry.
+        for idx, (t, _) in enumerate(paras):
+            if prose_review.BIB.fullmatch(t.strip()):
+                ref_start_idx = idx
     if ref_start_idx is not None:
         body_paras = paras[:ref_start_idx]
         ref_paras = [t.strip() for t, _ in paras[ref_start_idx + 1 :] if re.match(r"^\[\d+\]\s+", t.strip())]
@@ -513,7 +545,7 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
     tbl_caps = [t.strip() for t, _ in body_paras if re.match(r"^表\s*\d+\.\d+\s+", t.strip())]
 
     # Check key regression rules on DOCX body paragraphs
-    docx_rules = [r for r in BUILTIN_RULES if r[0] != "Bold_bullets"] + _load_custom_ban(args.custom_ban)
+    docx_rules = [r for r in _blocking_rules(args.strict_style) if r[0] != "Bold_bullets"] + _load_custom_ban(args.custom_ban)
     rule_hits: list[dict[str, Any]] = []
     blocking_total = 0
     for code, desc, pattern in docx_rules:
@@ -602,6 +634,9 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
     payload = {
         "docx": str(docx_path),
         "size_bytes": docx_path.stat().st_size,
+        "strict_style": args.strict_style,
+        "editorial_review": prose_review.review(
+            prose_review.word_blocks(body_p_elems, tbl_p_ids, ns), location="段"),
         "tables_xml_count": len(tbl_nodes),
         "table_captions_count": len(tbl_caps),
         "figure_captions_count": len(fig_caps),
@@ -619,6 +654,7 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
         f"DOCX Audit {status} | Tbls={len(tbl_nodes)} | Figs={len(fig_caps)} | "
         f"OMML_Eqs={len(omml_numbered)} | Refs={len(ref_paras)} | Report: {out_path}"
     )
+    print(f"Editorial review: {payload['editorial_review']['提示数']} advisory findings (not blocking).")
     if blocking_total > 0 and not args.no_fail:
         return 1
     return 0
@@ -663,6 +699,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_dx.add_argument("--expect-eqs", type=int, default=None, help="Assert exact numbered OMML equation count.")
     p_dx.add_argument("--expect-refs", type=int, default=None, help="Assert exact bibliography item count.")
     p_dx.add_argument("--no-fail", action="store_true", help="Return exit code 0 even when issues exist.")
+    for subparser in (p_md, p_dx):
+        subparser.add_argument("--strict-style", action="store_true",
+                               help="Apply legacy blocking rules for contextual language.")
     p_dx.set_defaults(func=cmd_audit_docx)
 
     return parser
