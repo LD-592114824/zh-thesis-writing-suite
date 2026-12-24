@@ -10,9 +10,9 @@ import unicodedata
 from urllib.parse import quote
 
 if __package__:
-    from . import prose_review
+    from . import prose_review, outline_review, discourse
 else:
-    import prose_review
+    import prose_review, outline_review, discourse
 
 
 def clean(text):
@@ -115,6 +115,7 @@ def usage(con, args):
 def lint(args):
     draft = args.draft.read_text(encoding="utf-8-sig")
     report = prose_review.review(prose_review.markdown_blocks(draft))
+    outline_review.attach(report, outline_review.markdown(draft), args)
     if getattr(args, "before", None):
         before = args.before.read_text(encoding="utf-8-sig")
         report["改稿对照"] = prose_review.compare(before, draft)
@@ -275,7 +276,15 @@ def main():
     use.add_argument("--q1",action="store_true")
     use.add_argument("--confirmed",action="store_true")
     use.add_argument("--section")
+    flow = subs.add_parser("flow", help="同篇、同节、连续合格段落")
+    flow.add_argument("--name",required=True,choices=list(discourse.TIPS))
+    flow.add_argument("--section")
+    flow.add_argument("--paper")
+    flow.add_argument("--q1",action="store_true")
+    flow.add_argument("--limit",type=int,choices=range(1,6),default=3)
+    flow.add_argument("--text",action="store_true")
     check = subs.add_parser("lint")
+    outline_review.options(check)
     check.add_argument("draft",type=Path)
     check.add_argument("--before",type=Path,help="原始 Markdown，比较量值、限定语和引文等线索")
     scan = subs.add_parser("overlap")
@@ -304,7 +313,10 @@ def main():
             con.row_factory = sqlite3.Row
             con.execute("PRAGMA query_only=ON")
             con.execute("BEGIN")
-            result = overlap(con, args) if args.action == "overlap" else (usage(con,args) if args.action == "usage" else retrieve(con, args))
+            if args.action == "flow":
+                result = discourse.search(source(con),args)
+            else:
+                result = {"overlap":overlap,"usage":usage}.get(args.action,retrieve)(con,args)
         finally:
             con.close()
     except (sqlite3.Error, OSError, ValueError) as exc:

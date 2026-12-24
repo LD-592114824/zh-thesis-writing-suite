@@ -29,9 +29,9 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import prose_review
+    from . import prose_review, outline_review
 else:
-    import prose_review
+    import prose_review, outline_review
 
 
 BUILTIN_RULES: list[tuple[str, str, str]] = [
@@ -60,10 +60,12 @@ BUILTIN_RULES: list[tuple[str, str, str]] = [
 ]
 
 
-def _blocking_rules(strict_style: bool):
+def _blocking_rules(strict_style: bool, allow_lists=False):
     """Retain the historical checks on request. User bans always apply separately."""
     for code, desc, pattern in BUILTIN_RULES:
         if not strict_style:
+            if allow_lists and code == "Bold_bullets":
+                continue
             if code in {"A2_ai_fillers", "A3_not_only_but_also", "R4_first_second_last",
                         "R7_vague_verbs", "Non_control_closed_loop"}:
                 continue
@@ -99,10 +101,14 @@ def _is_allowed_cn_paren(inner: str) -> bool:
     return False
 
 
-def _find_parenthetical_stuffing(lines_with_ids: list[tuple[int, str]]) -> list[dict[str, Any]]:
+def _find_parenthetical_stuffing(lines_with_ids: list[tuple[int, str]], strict=False) -> list[dict[str, Any]]:
     hits: list[dict[str, Any]] = []
     for idx, text in lines_with_ids:
         for m in re.finditer(r"（([^）]+)）", text):
+            # Leading numerals belong to structure review. Preserve the legacy check on request.
+            if (not strict and re.fullmatch(outline_review.NUM, m[1].strip())
+                    and re.search(r"(?:^|[\n。！？；])[\s*]*$", text[:m.start()])):
+                continue
             if not _is_allowed_cn_paren(m.group(1)):
                 hits.append({"location": idx, "token": m.group(0), "snippet": text.strip()[:140]})
     return hits
@@ -249,7 +255,7 @@ def cmd_audit_md(args: argparse.Namespace) -> int:
 
     text = md_path.read_text(encoding="utf-8-sig")
     body, refs = _split_body_and_refs(text, args.refs_heading)
-    all_rules = list(_blocking_rules(args.strict_style)) + _load_custom_ban(args.custom_ban)
+    all_rules = list(_blocking_rules(args.strict_style, args.allow_lists)) + _load_custom_ban(args.custom_ban)
 
     lines = body.splitlines()
     rule_results: list[dict[str, Any]] = []
@@ -277,7 +283,7 @@ def cmd_audit_md(args: argparse.Namespace) -> int:
         and not line.lstrip().startswith(("#", "|", ">", "$$", "**图", "*Fig", "**表", "*Table", "```", "!["))
         and "\\qquad" not in line
     ]
-    paren_hits = _find_parenthetical_stuffing(prose_numbered)
+    paren_hits = _find_parenthetical_stuffing(prose_numbered, args.strict_style)
     blocking_total += len(paren_hits)
     rule_results.append(
         {
@@ -367,7 +373,9 @@ def cmd_audit_md(args: argparse.Namespace) -> int:
     payload = {
         "markdown": str(md_path),
         "strict_style": args.strict_style,
-        "editorial_review": prose_review.review(prose_review.markdown_blocks(body), max_len=max_len),
+        "editorial_review": outline_review.attach(
+            prose_review.review(prose_review.markdown_blocks(body), max_len=max_len),
+            outline_review.markdown(body), args),
         "body_cjk_chars": cjk_chars,
         "figures_count": len(figs),
         "tables_count": len(tbls),
@@ -438,6 +446,7 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
         shutil.copy2(target_path, bfile)
         backup_path = str(bfile)
 
+    body = md_path.read_text(encoding="utf-8-sig")
     target_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_docx = Path(tmpdir) / "export.docx"
@@ -478,8 +487,9 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     payload = {
         "success": True,
         "markdown": str(md_path),
-        "strict_style": args.strict_style,
-        "editorial_review": prose_review.review(prose_review.markdown_blocks(body), max_len=max_len),
+        "editorial_review": outline_review.attach(
+            prose_review.review(prose_review.markdown_blocks(body)),
+            outline_review.markdown(body), args),
         "target_requested": str(target_path),
         "written_path": str(written_path),
         "size_bytes": written_path.stat().st_size,
@@ -507,6 +517,14 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
     }
     with zipfile.ZipFile(docx_path) as zf:
         root = ET.fromstring(zf.read("word/document.xml"))
+        styles = {}
+        if "word/styles.xml" in zf.namelist():
+            w = "{"+ns["w"]+"}"
+            for st in ET.fromstring(zf.read("word/styles.xml")).findall("w:style", ns):
+                key = st.get(w+"styleId","")
+                name, num = st.find("w:name",ns), st.find("w:pPr/w:numPr/w:numId",ns)
+                styles[key] = (name.get(w+"val",key) if name is not None else key,
+                               num is not None and num.get(w+"val")!="0")
 
     paras: list[tuple[str, str]] = []
     for p in root.findall(".//w:p", ns):
@@ -545,7 +563,7 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
     tbl_caps = [t.strip() for t, _ in body_paras if re.match(r"^表\s*\d+\.\d+\s+", t.strip())]
 
     # Check key regression rules on DOCX body paragraphs
-    docx_rules = [r for r in _blocking_rules(args.strict_style) if r[0] != "Bold_bullets"] + _load_custom_ban(args.custom_ban)
+    docx_rules = [r for r in _blocking_rules(args.strict_style, args.allow_lists) if r[0] != "Bold_bullets"] + _load_custom_ban(args.custom_ban)
     rule_hits: list[dict[str, Any]] = []
     blocking_total = 0
     for code, desc, pattern in docx_rules:
@@ -565,13 +583,15 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
     for idx, p_el in enumerate(body_p_elems, 1):
         if id(p_el) in tbl_p_ids:
             continue
-        t = "".join(x.text for x in p_el.findall(".//w:t", ns) if x.text).strip()
+        w_uri = "{" + ns["w"] + "}"
+        t = "".join(x.text or "" if x.tag == w_uri+"t" else "\n"
+                    for x in p_el.iter() if x.tag in (w_uri+"t",w_uri+"br",w_uri+"cr")).strip()
         if not t or idx <= 3:
             continue
         if re.match(r"^(?:图|表|Fig\.|Table)\s*\d+", t) or t.startswith("[插图占位"):
             continue
         docx_prose_numbered.append((idx, t))
-    docx_paren_hits = _find_parenthetical_stuffing(docx_prose_numbered)
+    docx_paren_hits = _find_parenthetical_stuffing(docx_prose_numbered, args.strict_style)
     blocking_total += len(docx_paren_hits)
     if docx_paren_hits:
         rule_hits.append(
@@ -635,8 +655,9 @@ def cmd_audit_docx(args: argparse.Namespace) -> int:
         "docx": str(docx_path),
         "size_bytes": docx_path.stat().st_size,
         "strict_style": args.strict_style,
-        "editorial_review": prose_review.review(
-            prose_review.word_blocks(body_p_elems, tbl_p_ids, ns), location="段"),
+        "editorial_review": outline_review.attach(
+            prose_review.review(prose_review.word_blocks(body_p_elems, tbl_p_ids, ns), location="段"),
+            outline_review.word(body_p_elems, tbl_p_ids, ns, styles), args, "段"),
         "tables_xml_count": len(tbl_nodes),
         "table_captions_count": len(tbl_caps),
         "figure_captions_count": len(fig_caps),
@@ -688,6 +709,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--backup-dir", default=None, help="Directory to store timestamped backup before overwriting.")
     p_exp.add_argument("--pandoc", default=None, help="Explicit path to pandoc executable.")
     p_exp.add_argument("--reference-doc", default=None, help="Optional Pandoc reference .docx style template.")
+    outline_review.options(p_exp)
     p_exp.set_defaults(func=cmd_export_docx)
 
     p_dx = sub.add_parser("audit-docx", help="Inspect exported .docx XML for tables, figures, OMML equations, and regressions.")
@@ -700,6 +722,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dx.add_argument("--expect-refs", type=int, default=None, help="Assert exact bibliography item count.")
     p_dx.add_argument("--no-fail", action="store_true", help="Return exit code 0 even when issues exist.")
     for subparser in (p_md, p_dx):
+        outline_review.options(subparser)
         subparser.add_argument("--strict-style", action="store_true",
                                help="Apply legacy blocking rules for contextual language.")
     p_dx.set_defaults(func=cmd_audit_docx)

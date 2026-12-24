@@ -23,3 +23,4 @@ corpus/*
 !corpus/papers.csv
 !corpus/paragraphs.csv
 !corpus/examples.tsv
+!corpus/discourse.csv
