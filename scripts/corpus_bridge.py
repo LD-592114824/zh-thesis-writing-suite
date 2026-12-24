@@ -10,9 +10,9 @@ import unicodedata
 from urllib.parse import quote
 
 if __package__:
-    from . import prose_review, outline_review, discourse
+    from . import prose_review, outline_review, discourse, academic_prose_calibration
 else:
-    import prose_review, outline_review, discourse
+    import prose_review, outline_review, discourse, academic_prose_calibration
 
 
 def clean(text):
@@ -283,6 +283,13 @@ def main():
     flow.add_argument("--q1",action="store_true")
     flow.add_argument("--limit",type=int,choices=range(1,6),default=3)
     flow.add_argument("--text",action="store_true")
+    cal = subs.add_parser("calibrate",help="对照同类章节语言特征，按需读取本地连续原段")
+    cal.add_argument("--section",required=True,help="参考章节，支持片段匹配")
+    cal.add_argument("--style",choices=list(academic_prose_calibration.TIPS))
+    cal.add_argument("--draft",type=Path,help="同类章节的 Markdown 片段")
+    cal.add_argument("--q1",action="store_true")
+    cal.add_argument("--text",action="store_true")
+    cal.add_argument("--limit",type=int,choices=range(1,6),default=3)
     check = subs.add_parser("lint")
     outline_review.options(check)
     check.add_argument("draft",type=Path)
@@ -313,7 +320,14 @@ def main():
             con.row_factory = sqlite3.Row
             con.execute("PRAGMA query_only=ON")
             con.execute("BEGIN")
-            if args.action == "flow":
+            if args.action == "calibrate":
+                drafts = []
+                if args.draft:
+                    if args.draft.suffix.lower() not in (".md",".txt",".markdown"):
+                        parser.error("--draft 仅接收单节 Markdown 或 TXT，整份 Word 请用 audit-docx")
+                    drafts = [t for _,t in prose_review.markdown_blocks(args.draft.read_text(encoding="utf-8-sig"))]
+                result = academic_prose_calibration.reference(source(con),args,drafts)
+            elif args.action == "flow":
                 result = discourse.search(source(con),args)
             else:
                 result = {"overlap":overlap,"usage":usage}.get(args.action,retrieve)(con,args)

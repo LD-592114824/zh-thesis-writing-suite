@@ -9,10 +9,10 @@ else:
 NUM = r"(?:\d{1,3}|[一二三四五六七八九十百]{1,4})"
 INDEX = re.compile(rf"^(?:[（(]\s*{NUM}\s*[）)]|{NUM}(?:[、)）]|[.．](?!\d))|[①-⑳]|[-+*]\s+)\s*")
 IMPLICIT = re.compile(r"^(一是|二是|三是|[四五六七八九十]是|首先|其次|再次|最后|其[一二三四五六七八九十]|"
-                      r"在[^，。；！？]{1,26}?(?:方面|层面|维度|角度)|从[^，。；！？]{1,26}?(?:来看|而言|考虑|出发))")
+                      r"在[^，。；！？]{1,26}?(?:方面|层面|维度|角度|环节)|从[^，。；！？]{1,26}?(?:来看|而言|考虑|出发))")
 TITLE = re.compile(r"^[^。！？：:；\n]{2,65}[：:。]\s*\S")
 INTRO = re.compile(r"以下|如下|下列|分为|主要包括|[一二三四五六七八九十\d几]+(?:个)?(?:方面|点|类|项|部分|阶段|问题)")
-ALLOW = re.compile(r"结论|结语|总结与展望|创新点|创新之处|算法步骤|算法流程|操作规程|操作步骤|操作流程|"
+ALLOW = re.compile(r"预期(?:取得的?)?(?:研究)?(?:成果|产出)|结论|结语|总结与展望|创新点|创新之处|算法步骤|算法流程|操作规程|操作步骤|操作流程|"
                    r"(?:实验|试验|测试|计算|求解|实施|处理)(?:步骤|流程)|主要贡献|推导步骤|研究任务")
 NARRATIVE = re.compile(r"摘要|背景|研究意义|引言|绪论|现状|不足|局限|问题|综述|理论分析|讨论|结果分析|可行性")
 HEADING = re.compile(r"^(?:第[一二三四五六七八九十\d]+[章节]\s*|\d+(?:\.\d+)*\s+)?"
@@ -89,12 +89,12 @@ def classify(raw, kind):
 
 # Multiple entries may share a Word paragraph or Markdown source line.
 # A compact enumeration separated only by commas is not an outline.
-INLINE_ITEMS = re.compile(r"(?<=[。！？；])\s*(?=[（(]\s*"+NUM+r"\s*[）)]|[①-⑳]|[一二三四五六七八九十]是|首先|其次|最后|在[^，。；！？]{1,26}?(?:方面|层面|维度|角度)|从[^，。；！？]{1,26}?(?:来看|而言|考虑|出发))")
+INLINE_ITEMS = re.compile(r"(?<=[。！？；])\s*(?=[（(]\s*"+NUM+r"\s*[）)]|[①-⑳]|[一二三四五六七八九十]是|首先|其次|再次|最后|在[^，。；！？]{1,26}?(?:方面|层面|维度|角度|环节)|从[^，。；！？]{1,26}?(?:来看|而言|考虑|出发))")
 
 
 def units(events):
     for n, raw, kind in events:
-        if not kind and re.search(r"[（(①-⑳]|一是|首先|方面|层面|维度|角度|来看|而言|考虑|出发",raw):
+        if not kind and re.search(r"[（(①-⑳]|一是|首先|其次|再次|方面|环节|层面|维度|角度|来看|而言|考虑|出发",raw):
             parts = INLINE_ITEMS.split(raw)
             if len(parts)>1 and sum(bool(INDEX.match(t) or IMPLICIT.match(t)) for t in parts)>=2:
                 for part in parts:
@@ -126,7 +126,9 @@ def review(events, location="行", section="", allow_lists=False):
             code = "outline_list"
             reason = ("总起句后" if lead else "") + ("连续编号并以小标题展开" if heads>=2 else "连续列项")
         else:
-            if count < 3 and not (lead and family == "label"):
+            repeated = (family=="frame" and all(re.match(r"^(?:在|从).{1,28}(?:环节|层面|方面|维度|角度|来看|而言)[，,]",s) for _,s in group)
+                        and (NARRATIVE.search(section) or all(re.search("环节|层面",s[:32]) for _,s in group)))
+            if count < 3 and not repeated and not (lead and family == "label"):
                 return
             if allow_lists and family in ("ordinal", "label"):
                 return
@@ -199,7 +201,34 @@ def review(events, location="行", section="", allow_lists=False):
 
 
 def attach(report, events, args, location="行"):
+    if __package__:
+        from . import natural_chinese_prose as zh, semantic_redundancy_review as info, academic_prose_calibration as cal
+    else:
+        import natural_chinese_prose as zh, semantic_redundancy_review as info, academic_prose_calibration as cal
+    events = list(events)
     hits = review(events, location, args.section, args.allow_lists)
+    # The outline detector keeps line events. Rejoin soft-wrapped lines for prose.
+    blocks, section = [], args.section
+    boundary = True
+    for n, raw, kind in events:
+        if kind == "heading" or HEADING.fullmatch(raw):
+            section, boundary = raw, True
+        elif kind == "break":
+            boundary = True
+        elif re.search(r"[一-鿿]",raw):
+            if (location=="行" and not boundary and blocks and n==last_line+1
+                    and not INDEX.match(raw) and not IMPLICIT.match(raw)
+                    and not re.search(r"[。！？；]$",blocks[-1][2])):
+                first,_,previous = blocks[-1]
+                blocks[-1] = (first,section,previous+raw)
+            else:
+                blocks.append((n,section,raw))
+            last_line, boundary = n, False
+    language = list(zh.review(blocks,location))
+    semantic = list(info.review(blocks,location))
+    report["语言与信息复核"] = {"自然表达":len(language),"信息与证据":len(semantic)}
+    report["提示"].extend(language+semantic)
+    report["语体校准"] = cal.calibrate(blocks)
     report["提示"].extend(hits)
     report["提示数"] = len(report["提示"])
     report["结构复核"] = {"组数":len(hits),"允许列项":args.allow_lists,"初始章节":args.section}

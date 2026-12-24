@@ -11,7 +11,7 @@ description: >-
   academic thesis/proposal/review with the five-skill workflow, eliminate
   colloquialisms (口水话) and engineering-report tone (工程汇报腔), revise Word
   commented drafts with same-class sweeps, or invoke "五技能组合", "五技能写作",
-  "五技能分工", or "中文学位论文写作套件". Use for 中文工科表达精修、模仿优质期刊行文、语料辅助写作、去 AI 味、连续论述、过度分点与提纲式写作审查、句段改写及改稿前后证据核对。
+  "五技能分工", or "中文学位论文写作套件". Use for 中文工科表达精修、模仿优质期刊行文、语料辅助写作、去 AI 味、中文句法自然度、信息增量、跨章节复核、语体校准、连续论述、过度分点与提纲式写作审查、句段改写及改稿前后证据核对。
 ---
 
 # 中文工科学位论文五技能写作套件（zh-thesis-writing-suite）
@@ -20,11 +20,21 @@ description: >-
 
 适用于各工科专业的学位论文、开题报告、文献综述与论文段落。以研究事实、学科定义和用户指定的格式为准。先让读者看清对象、动作、条件和判断，再调整措辞与节奏。作者写得准确自然的部分原样保留。
 
+### 三个内置写作模块
+
+写作或校订时读[中文表达与语料对照](./references/prose_calibration.md)。单句只处理适用的语言问题。全文按章节功能连读并复核。下列模块适用于所有工科，不依赖可选技能。
+
+| 模块 | 写作时执行 |
+|---|---|
+| `natural_chinese_prose` | 先找中心词和主要动作。把不必要的名词化表达改成动词，检查多层定语和管理性措辞。保留规范名称、真实限制及简洁的原句。 |
+| `semantic_redundancy_review` | 逐段检查末句的信息增量，比较不同章节的相近论述。保留必要复述，核实各处是否引入新问题、新证据或新判断。检查段内隐性分点和跨节证据版本。 |
+| `academic_prose_calibration` | 写前选取不同作者在同类章节的表达实例，写后再次比读。只在能读取原文时声称比读。统计只决定复读顺序，不作为写作配额。 |
+
 ### 可选技能的启用规则
 
 `anti-defensive-writing` 默认关闭。**推荐使用 ChatGPT 写作时按需开启**，模型名称不触发自动调用。仅当用户在当前写作任务中明确要求启用该技能、开启反防御性写作或直接要求消除防御性措辞时启用。以用户最近的明确指令为准，关闭后恢复基础流程。新任务不继承。讨论技能本身、引用示例、普通润色和单纯去 AI 腔均不触发。开关独立于可选审稿，适用于单句精修及模式 A、B、C。
 
-启用后先读[反防御性写作边界与示例](./references/anti_defensive.md)。通过技能目录按名称读取 `anti-defensive-writing`，或查找与本套件同级的 `anti-defensive-writing/SKILL.md`、`~/.codex/skills/anti-defensive-writing/SKILL.md`、`~/.agents/skills/anti-defensive-writing/SKILL.md`。也可使用用户直接提供的技能原文。缺失时说明未加载该技能，按套件现有规范继续，不中断写作。未开启时无需查找或加载。
+启用后先读[反防御性写作边界与示例](./references/anti_defensive.md)。通过技能目录按名称读取 `anti-defensive-writing`，或查找与本套件同级的 `anti-defensive-writing/SKILL.md`、`~/.codex/skills/anti-defensive-writing/SKILL.md`、`~/.agents/skills/anti-defensive-writing/SKILL.md`。仓库还提供[反防御性写作套件版](./optional/anti-defensive-writing/SKILL.md)，启用后可直接读取。也可使用用户直接提供的技能原文。所有来源均缺失时说明未加载该技能，按套件现有规范继续，不中断写作。未开启时无需查找或加载。
 
 事实、引文、评价口径、用户指定的结构和学术语体规则优先。即使外部技能建议回避不占优的结果，也必须保留影响结论的局限、负向结果和必要限定。禁止事后更换基准、隐去主要指标或选择性报告。不能凭词表删除“仅”“未”“下降”。
 
@@ -113,6 +123,8 @@ python -X utf8 ~/.agents/skills/zh-thesis-writing-suite/scripts/thesis_audit.py 
 
 4. 跨段写作时先运行 `python -X utf8 scripts/public_corpus.py --flow 段落间承接`。有授权原文时可用 `python -X utf8 scripts/corpus_bridge.py flow --name 段落间承接 --text`，比较不同论文前段末句与本段开头，再按需回读整节。遇到必要列项时对照“合理分点”。不能只模仿编号或段落长度。
 
+5. 写前按章节选样。公开检索用 `python -X utf8 scripts/public_corpus.py --section 结果 --style 动词使用`。本地获准环境可用 `python -X utf8 scripts/corpus_bridge.py calibrate --section 结果 --style 研究结果表达 --text`。替换章节及观察项，比较原段中的具体用法。不能把机械工程样本的用词强加给其他专业。
+
 ### Step 3. 按句段精修
 
 读取[句段精修与证据复核](./references/prose_revision.md)。以下判断用于审校，不按这四项机械安排论文段落。
@@ -133,6 +145,8 @@ python -X utf8 ~/.agents/skills/zh-thesis-writing-suite/scripts/thesis_audit.py 
    - 参考文献每条独立分段（双换行），图片占位或插图使用空 alt `![](...)` 防止 Word 出现双图题。
 
 ### Step 4. 修改前后核对与审计
+
+写后回看各节的自然度、信息增量和证据边界。审查报告中的“语体校准”使用公开统计。对获准读取的本地语料，写前命令加入 `--draft results.md` 比对单节草稿。回到对应原段检查明显差异。检查跨章节复述是否承担不同功能，再决定删改。无同类样本则说明限制，勿强行匹配。保留省略后会改变结论的词句。
 
 若开启反防御性写作，回查原稿的重要反例、主要指标和必要限定是否仍在，确认没有把局部结果夸大成整体优势，也没有把研究计划写成已验证的贡献。审稿与回复阶段逐项回答实质问题。
 

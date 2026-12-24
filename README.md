@@ -11,6 +11,14 @@
 > 修改　试样的孔隙率随烧结温度升高而逐渐降低。<br>
 > 让“孔隙率”直接作主语，删去重复的趋势描述，保留“逐渐”所表达的变化过程。
 
+## 写前选样，写后比读
+
+[三个内置模块的用法与跨专业示例](references/prose_calibration.md) · [12 类语体线索](corpus/calibration.csv) · [可选反防御性写作](optional/anti-defensive-writing/SKILL.md)
+
+先按章节功能查看原段中的主语、动作和条件。写后复查修饰语、段落收束及跨章节重复，区分必要的术语复现和缺少新信息的重复。自动审查提供原文位置与比读建议，修改仍需结合具体研究。
+
+公开索引覆盖 98 篇论文中的 3,264 个候选段。写作时有授权全文可用本地比读命令。普通聊天工具可附上单文件指南，无需安装其他工具。
+
 ## 连续论述与提纲式写作
 
 [用跨专业示例判断何时保留分点](references/continuous_prose.md) · [同节连读索引](corpus/discourse.csv) · [自动复核](#改稿前后如何复检)
@@ -36,6 +44,20 @@
 ```
 
 参阅[启用范围与改写示例](references/anti_defensive.md)。该选项用于模型写作，与可选审稿分别控制，无需修改命令行参数。
+
+### 通用提示词 · 写作与二次校准
+
+```text
+使用 zh-thesis-writing-suite 和获准使用的中文工科语料，完成以下写作或精修。
+先核对研究对象、条件、数据和引文。写前按章节功能选取多篇合格论文，连读相邻原段，
+观察作者怎样安排主语、动词和限定条件。离开范文，用我的材料独立成文。
+让动作直接进入谓语，减少层层修饰、汇报措辞和隐性分点。保留专业名称和必要的编号。
+连读相关章节，检查每一处重复是否增加了证据、方法或解释，删去没有新信息的评价。
+写完再比读同类原段，复核语气、句间衔接和段落收束。无需模仿词频或句长。
+保留负向结果、必要限定、数值归属及比较口径。区分一致性与准确性、计划与已验证的结果。
+先给入稿正文。正文外简述实际比读范围和关键待核项。只能看公开特征时如实说明。
+专业、章节、模板要求及材料：[填写]
+```
 
 ### 1. 按优质中文期刊的表达习惯精修
 
@@ -87,6 +109,7 @@
 “从……来看”和“一是、二是、三是”。让前段末句中的对象、条件或发现自然引出下段。
 话题变了可以分段，不强并，不补造因果。保留学校要求、可复现步骤和需逐项引用的结论。
 写完运行结构审查，逐组判断是否保留，核对改写前后的事实与引文。
+再按相同章节比读原段，检查多层定语、动词和段末评价。对照其他章节，看相近表述增加了什么信息。
 Q3、Q4、低置信及评测材料仅供查阅。比较不同作者的句法和语气，再用我的事实独立成文。
 写完后复核术语、数据、因果语气和措辞重合。正文外列出实际读过的篇号和段号，
 将原文阅读、统计扫描和自拟示例分开说明。没有全文访问权限时改用公开资料。
@@ -171,7 +194,7 @@ git clone https://github.com/LD-592114824/zh-thesis-writing-suite.git ~/.agents/
 - `dissertation-polisher-zh`（[ChipsAhoyM/dissertation-polisher-zh](https://github.com/ChipsAhoyM/dissertation-polisher-zh)）
 - `humanizer-zh`
 
-可选的 `anti-defensive-writing` 需另行提供。将该技能的 `SKILL.md` 放在套件同级的 `anti-defensive-writing/` 目录或 `~/.codex/skills/anti-defensive-writing/`。没有文件访问能力时，可在对话中附上该技能原文和启用指令。公开仓库只含接入说明和适用边界。未安装不影响五个核心技能的使用。
+[anti-defensive-writing 套件版](optional/anti-defensive-writing/SKILL.md) 已随仓库提供。默认关闭，推荐 ChatGPT 写作时显式开启。可直接读取，或使用已安装的同名技能。套件版明确要求保留关键负向结果、验证范围和必要对照，原有五个核心技能独立可用。
 
 ### 3. 运行环境要求
 
@@ -200,6 +223,16 @@ python -X utf8 scripts/thesis_audit.py audit-docx --docx ./output.docx --output 
 
 ---
 
+## 语体校准命令
+
+从仓库根目录运行。第一条查公开特征，后两条需要本地授权数据库。`--draft` 用于单节 Markdown，整篇 Word 可直接用下方的 `audit-docx`。
+
+```bash
+python -X utf8 scripts/public_corpus.py --section 结果 --style 动词使用
+python -X utf8 scripts/corpus_bridge.py calibrate --section 结果 --style 研究结果表达 --text
+python -X utf8 scripts/corpus_bridge.py calibrate --section 结果 --draft results.md --style 段落收束 --text
+```
+
 ## 改稿前后如何复检
 
 ```bash
@@ -210,7 +243,7 @@ python -X utf8 scripts/thesis_audit.py audit-docx --docx after.docx --output wor
 
 第一条比较正文的数值与部分单位、统计词、变化方向、否定、语气和引文标记。数值或引文数量相同、顺序变化时也会提示。没有原稿时省略 `--before before.md`。程序只检查表面差异，仍需核对哪些数值属于哪些对象，以及表格、公式、单位换算与引文所支持的主张。
 
-后两条都在 JSON 的 `editorial_review` 中给出句段建议，供逐项判断。长句、连续短句或连接词不直接决定优劣。技术语境下的“节点”“需求”“进行了”等不再单独阻断。明确的格式错误及 `--custom-ban` 仍可阻断。若需沿用旧版禁词检查，在任一审计命令末尾加 `--strict-style`。请保留完整 scripts 目录。
+后两条都在 JSON 的 `editorial_review` 中给出句段建议，供逐项判断。新增“语言与信息复核”和“语体校准”。跨节候选同时标出两个位置，需人工判断语义。章节匹配不足时只做局部复核。长句、连续短句或连接词不直接决定优劣。技术语境下的“节点”“需求”“进行了”等不再单独阻断。明确的格式错误及 `--custom-ban` 仍可阻断。若需沿用旧版禁词检查，在任一审计命令末尾加 `--strict-style`。请保留完整 scripts 目录。
 
 结构提示按组给出。`outline_list` 对应连续编号，`outline_parallel` 对应重复段首或标签，`outline_headings` 对应连续短小节。可在“提示”中查看范围和建议。Word 位置按 XML 段落计数，同一段内的手动换行可能对应同一段号。提示本身不阻断。通过格式检查后仍需复核结构。
 

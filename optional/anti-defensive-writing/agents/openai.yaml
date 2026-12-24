@@ -1,0 +1,6 @@
+interface:
+  display_name: "反防御性写作（可选）"
+  short_description: "按证据组织工科论文贡献，删去过度自责与无关辩解，保留关键限制和负向结果。"
+  default_prompt: "用 $anti-defensive-writing 复核论文贡献的表述，保持证据边界。"
+policy:
+  allow_implicit_invocation: false

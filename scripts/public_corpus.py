@@ -8,6 +8,7 @@ import statistics
 
 from corpus_bridge import RULES
 from discourse import TIPS
+import academic_prose_calibration as calibration
 
 DATA = Path(__file__).resolve().parents[1] / "corpus"
 
@@ -17,7 +18,7 @@ def table(name):
         yield from csv.DictReader(stream, delimiter="\t" if name.endswith(".tsv") else ",")
 
 
-def search(name=None, section="", ci="", paper="", include_readonly=False, limit=3, flow=None):
+def search(name=None, section="", ci="", paper="", include_readonly=False, limit=3, flow=None, style=None):
     papers = {p["篇号"]: p for p in table("papers.csv")}
     result = {"数据类型": "公开表达特征和自拟示例，未读取论文原文"}
     pool = [r for r in table("paragraphs.csv")
@@ -27,6 +28,10 @@ def search(name=None, section="", ci="", paper="", include_readonly=False, limit
             and section in r["标准章节"]]
     if name:
         pool = [r for r in pool if name in r["表达标签"].split("|")]
+    if style:
+        records = {r["段号"]:r for r in calibration.public() if style in r["语体线索"].split("|")}
+        pool = [{**r,**records[r["段号"]]} for r in pool if r["段号"] in records and r["用途"]=="候选"]
+        result["语体复核"] = calibration.TIPS[style]
     if flow:
         meta = {r["段号"]:r for r in table("discourse.csv") if flow in r["论述线索"].split("|")}
         pool = [{**r,**meta[r["段号"]]} for r in pool if r["段号"] in meta and r["用途"]=="候选"]
@@ -58,6 +63,7 @@ def search(name=None, section="", ci="", paper="", include_readonly=False, limit
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--name", choices=[r["name"] for r in RULES])
+    cli.add_argument("--style",choices=list(calibration.TIPS),help="按语体线索查找写作候选段")
     cli.add_argument("--flow",choices=list(TIPS),help="同节连续段落的公开定位，不含论文原文")
     cli.add_argument("--section", default="")
     cli.add_argument("--paper", default="")
