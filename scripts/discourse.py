@@ -88,7 +88,7 @@ def search(rows, args):
     lookup = {r["id"]:r for r in rows}
     pool = [(r,t,w) for r,t,w in index(rows) if args.name in t
             and (not args.section or args.section in r["standard"] or args.section in r["section"])
-            and (not args.paper or args.paper.upper()==r["paper"])
+            and (not args.paper or args.paper.casefold()==r["paper"].casefold())
             and (not args.q1 or r["ci"]=="Q1")]
     found, seen = [], set()
     for r, tags, window in sorted(pool,key=lambda x:(x[0]["ci"],-len(x[2]),x[0]["id"])):

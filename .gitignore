@@ -35,3 +35,5 @@ corpus/*
 *.partial
 !corpus/discourse.csv
 !corpus/calibration.csv
+!corpus/domains.csv
+!corpus/coverage.json

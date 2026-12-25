@@ -17,7 +17,7 @@ import writing_intent_retrieval as ir
 NAMES = {"主谓":"主语与动作","动宾":"直接动宾","状谓":"状语与谓语"}
 LEX = re.compile(r"[\u4e00-\u9fff]{2,8}")
 MEASURES = ("句长","逗号数","的字数","数字组数","谓词数","主谓联系","动宾联系","并列谓语","前置从句")
-VERSION = "3.1"
+VERSION = "4.0"
 
 
 def align(raw, sentences):
@@ -156,6 +156,8 @@ def profiles(items):
     for it in items:
         groups["全文","全部"].append(it)
         groups["章节",it["row"]["standard"]].append(it)
+        if it["row"].get("domain"):
+            groups["领域",it["row"]["domain"]].append(it)
         for intent in it["intents"]:
             groups["意图",intent].append(it)
     return [dict(类别=k,范围=v,**distribution(group)) for (k,v),group in sorted(groups.items())]

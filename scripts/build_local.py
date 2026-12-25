@@ -30,17 +30,20 @@ def populate(con, manifest):
         year TEXT, decision TEXT DEFAULT '', quality TEXT, anchor TEXT DEFAULT '{}',
         doi TEXT, raw TEXT, section TEXT, standard TEXT, prev TEXT, next TEXT,
         eligible INTEGER, tid TEXT, labels TEXT DEFAULT '{}');
+    CREATE TABLE domain_v4(paper TEXT PRIMARY KEY,doi TEXT,domain TEXT);
     CREATE TABLE split(paper TEXT PRIMARY KEY,role TEXT);
     CREATE TABLE review(id TEXT PRIMARY KEY,decision TEXT);
     CREATE TABLE society_rating(journal TEXT,society TEXT,year INTEGER,field TEXT,level TEXT);
     """)
     directory = manifest.resolve().parent
     catalog = {r["篇号"]:r for r in table("papers.csv")}
+    ids = {k.upper():k for k in catalog}
     used, paths = set(), set()
     with manifest.open(encoding="utf-8-sig",newline="") as stream:
         for row in csv.DictReader(stream):
             paper = row["篇号"].strip().upper()
-            if not re.fullmatch(r"[A-Z0-9_]{1,32}", paper) or paper in used:
+            paper = ids.get(paper,paper)
+            if not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", paper) or paper in used:
                 raise ValueError(f"重复或无效篇号 {paper}")
             path = (directory / row["文件"]).resolve(strict=True)
             if (not path.is_relative_to(directory) or path.suffix.lower() not in (".md",".txt")
@@ -62,6 +65,10 @@ def populate(con, manifest):
             if decision not in ("已核选用","只读"):
                 raise ValueError("用途应填 已核选用 或 只读")
             eligible = int(ci in ("Q1","Q2") and decision=="已核选用")
+            domain = row.get("领域","").strip()
+            if domain:
+                con.execute("insert into domain_v4 values(?,?,?)",
+                            (paper,meta["DOI"] or "title:"+meta["题名"],domain))
             blocks = list(paragraphs(path))
             if not blocks:
                 raise ValueError(f"没有正文 {paper}")

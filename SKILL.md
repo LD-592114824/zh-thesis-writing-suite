@@ -1,13 +1,17 @@
 ---
 name: zh-thesis-writing-suite
 description: >-
-  Version 3.1.0. Chinese engineering thesis, proposal, literature review and paper writing.
+  Version 4.0.0. Chinese engineering thesis, proposal, literature review and paper writing.
   用于中文工科论文、开题报告、文献综述的撰写、重构、批注修订、语料辅助精修和只读审查。
-  适用于五技能组合、真实原句示范、词语搭配与句法模仿、全文语言特征建模、模仿优质期刊行文、去 AI 腔、连续论述、提纲式写作审查、跨章节复核、
+  适用于分领域检索、跨领域表达迁移、单领域深度模仿、五技能组合、真实原句示范、词语搭配与句法模仿、全文语言特征建模、模仿优质期刊行文、去 AI 腔、连续论述、提纲式写作审查、跨章节复核、
   证据核对、Word 导出与格式审计。由主套件统一执笔，审读角色按任务选择。
 ---
 
-# 中文工科学术写作套件 3.1
+# 中文工科学术写作套件 4.0
+
+## 写前选择领域
+
+先读 [领域检索与表达迁移](references/domains.md)。能访问授权正文时用 `generate.py domains` 查看本库覆盖。按段内要回答的问题选择领域。方法、术语和对象密集的段落优先同域深读，比较不同作者的真实搭配与上下句。跨专业参考时显式排除目标领域，只带走合适的语序、衔接和证据关系。两种读法分开检索。没有合格示范时照材料写，文后如实说明，不拼凑范文。只有公开版时使用聚合特征和自拟示例，不声称读过原句。
 
 ## 谁可以改稿
 

@@ -26,11 +26,11 @@ class PublicRelease(unittest.TestCase):
     def test_snapshot(self):
         rows = list(public.table("paragraphs.csv"))
         papers = list(public.table("papers.csv"))
-        self.assertEqual(len(papers),100)
-        self.assertEqual(len({r["段号"] for r in rows}),4934)
+        self.assertEqual(len(papers),300)
+        self.assertEqual(len({r["段号"] for r in rows}),19859)
         self.assertEqual({r["篇号"] for r in rows},{r["篇号"] for r in papers})
-        self.assertEqual(sum(bool(r["表达标签"]) for r in rows),3064)
-        self.assertEqual(sum(r["用途"]=="候选" for r in rows),3264)
+        self.assertEqual(sum(bool(r["表达标签"]) for r in rows),12105)
+        self.assertEqual(sum(r["用途"]=="候选" for r in rows),13246)
         self.assertFalse(any(r["用途"]=="候选" and r["CI最高分区"] not in ("Q1","Q2") for r in rows))
         self.assertFalse(any(r["来源页"].split("://")[0] not in ("http","https") for r in papers))
 

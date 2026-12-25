@@ -21,12 +21,15 @@ def table(name):
         yield from csv.DictReader(stream, delimiter="\t" if name.endswith(".tsv") else ",")
 
 
-def search(name=None, section="", ci="", paper="", include_readonly=False, limit=3, flow=None, style=None, intent=None, tier=None, benchmark=False, syntax=None):
+def search(name=None, section="", ci="", paper="", include_readonly=False, limit=3, flow=None, style=None, intent=None, tier=None, benchmark=False, syntax=None, domain=""):
     papers = {p["篇号"]: p for p in table("papers.csv")}
+    for x in table("domains.csv"):
+        papers[x["篇号"]]["领域"]=x["领域"]
     result = {"数据类型": "公开表达特征和自拟示例，未读取论文原文"}
     pool = [r for r in table("paragraphs.csv")
             if (include_readonly or r["用途"] == "候选")
-            and (not paper or r["篇号"] == paper.upper())
+            and (not paper or r["篇号"].casefold() == paper.casefold())
+            and (not domain or papers[r["篇号"]]["领域"]==domain)
             and (not ci or r["CI最高分区"] == ci)
             and section in r["标准章节"]]
     if name:
@@ -86,6 +89,7 @@ def main():
     cli.add_argument("--style",choices=list(calibration.TIPS),help="按语体线索查找写作候选段")
     cli.add_argument("--flow",choices=list(TIPS),help="同节连续段落的公开定位，不含论文原文")
     cli.add_argument("--section", default="")
+    cli.add_argument("--domain", default="")
     cli.add_argument("--paper", default="")
     cli.add_argument("--ci", default="", choices=["Q1", "Q2", "Q3", "Q4"])
     cli.add_argument("--include-readonly", action="store_true", help="同时列出只读段定位，排除于文风统计之外")

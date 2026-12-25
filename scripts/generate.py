@@ -1,4 +1,4 @@
-"""3.1 offline writing workspace. Prints JSON to stdout. No remote model calls."""
+"""4.0 offline writing workspace. Prints JSON to stdout. No remote model calls."""
 import argparse
 import json
 from pathlib import Path
@@ -6,6 +6,7 @@ import sqlite3
 from collections import Counter
 
 import read_book
+import domains
 import voice_guidance as voice
 import syntax_examples
 import review_policy
@@ -27,6 +28,11 @@ def load(path):
 
 
 def command(a):
+    opts = domains.options(a)
+    if opts["strategy"]=="transfer" and (getattr(a,"pairs_only",False) or getattr(a,"word","")):
+        raise ValueError("跨域按意图和语序检索。要学习领域词语，请单独用 deep。")
+    if a.op=="domains":
+        return domains.info(read_book.load(a.db))
     if a.op=="extract":
         text = read(a.source)
         template = evidence.scaffold(text)
@@ -47,10 +53,11 @@ def command(a):
         if intent and a.source!="off":
             query = a.question+" "+style.render(plan["事实"])
             pack = voice.context(a.db,intent,query,a.section,a.syntax,a.word,a.limit,
-                                 a.exclude,a.q1,a.benchmark,a.source=="public")
+                                 a.exclude,a.q1,a.benchmark,a.source=="public",**opts)
         instruction = voice.compose(plan,pack)
         meta = {"示范来源":[x["定位"] for x in pack["示范"]] if pack else [],
                 "意图":intent,"参照":pack["状态"] if pack else "关闭示范或无法判断意图，请按需指定 --intent"}
+        meta["领域检索"] = pack.get("领域检索",{}) if pack else {}
         meta["示范指纹"] = voice.fingerprints(pack["示范"]) if pack else {}
         if a.local_port:
             if meta["示范来源"] and not a.allow_examples:
@@ -68,6 +75,7 @@ def command(a):
     if a.op=="voice":
         if a.pairs_only:
             items = voice.vm.load(a.db,exclude=a.exclude,q1=a.q1,benchmark=a.benchmark)
+            items = domains.scope(items,**opts)
             subset = [it for it in items if (not a.section or a.section in it["row"]["standard"])
                       and (not a.intent or a.intent in it["intents"]) and
                       (not a.syntax or a.syntax in it["tags"])]
@@ -75,7 +83,7 @@ def command(a):
         if not a.intent:
             raise ValueError("请指定 --intent")
         pack = voice.context(a.db,a.intent,a.query,a.section,a.syntax,a.word,a.limit,
-                             a.exclude,a.q1,a.benchmark)
+                             a.exclude,a.q1,a.benchmark,**opts)
         if a.draft:
             parsed = None
             if a.stanza:
@@ -144,16 +152,23 @@ def command(a):
     records = quality.build(rows)
     syntax_examples.attach(records,read_book.resolve_db(a.db).expanduser())
     vec = Encoder(a.model_dir).open(rows,a.vectors) if a.model_dir else None
-    matches = intents.retrieve(records,a.intent,a.query,a.section,vec,
+    scoped = domains.scope(records,**opts)
+    if opts["strategy"]=="transfer":
+        scoped = [x for x in scoped if a.intent in x["intents"]]
+    matches = intents.retrieve(scoped,a.intent,a.query if opts["strategy"]!="transfer" else "",a.section,vec,
                                a.limit or (6 if a.scope=="小节" else 4),a.exclude,a.q1,a.benchmark,a.syntax)
+    domain_by_id={r["id"]:r.get("domain","") for r in rows}
+    for match in matches:
+        match["领域"]=domain_by_id[match["段号"]]
     result = style.examples(matches,records,a.intent,a.text,a.scope)
+    result["领域检索"] = domains.describe([x for x in scoped if x["row"]["id"] in {m["段号"] for m in matches}],**opts)
     if a.syntax:
         result["句法观察（机器初筛）"] = syntax_examples.TIPS[a.syntax]
         result["复读要求"] = "意图和句法均按段落标注。先核对两者是否出现在要学的句子里，错配则舍弃。"
         if not matches:
             result["提示"] = "未命中。检查本地句法索引、段落版本及筛选条件。不自动放宽。"
     result["检索"] = "本地向量+词面+意图" if vec else "词面+意图，未用向量"
-    if a.pairs and a.text and not a.benchmark:
+    if a.pairs and a.text and not a.benchmark and not opts["domain"] and not opts["topic"]:
         db = sqlite3.connect(a.pairs.resolve().as_uri()+"?mode=ro",uri=True)
         try:
             result["已许可人工改稿"] = pairs.approved(db,a.intent)
@@ -163,6 +178,7 @@ def command(a):
 
 
 def voice_options(s):
+    domains.add(s)
     s.add_argument("--intent",choices=list(intents.INTENTS))
     s.add_argument("--section",default="")
     s.add_argument("--word",default="")
@@ -177,6 +193,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--db")
     sub = p.add_subparsers(dest="op",required=True)
+    sub.add_parser("domains")
     s = sub.add_parser("voice")
     voice_options(s)
     s.add_argument("--text",action="store_true")
@@ -224,6 +241,7 @@ def main():
         if op=="index":
             s.add_argument("--csv",type=Path)
         else:
+            domains.add(s)
             s.add_argument("intent",choices=list(intents.INTENTS))
             s.add_argument("--syntax",choices=list(syntax_examples.TIPS))
             s.add_argument("--scope",choices=["句子","段落","小节"],default="段落")

@@ -35,6 +35,8 @@ def load(db):
         cn.execute("BEGIN")
         order = dict(cn.execute("SELECT id,n FROM fulltext"))
         rows = bridge.source(cn)
+        import domains
+        domains.annotate(rows,cn)
         for row in rows:
             row["n"] = order[row["id"]]
         if not rows:
@@ -111,7 +113,7 @@ def main():
     except (OSError, ValueError, sqlite3.Error) as exc:
         parser.error(str(exc))
     if args.paper:
-        rows = [r for r in rows if r["paper"]==args.paper.upper()]
+        rows = [r for r in rows if r["paper"].casefold()==args.paper.casefold()]
     if args.section:
         rows = [r for r in rows if args.section in r["standard"] or args.section in r["section"]]
     if not rows:

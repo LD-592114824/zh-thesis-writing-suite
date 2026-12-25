@@ -8,6 +8,7 @@ import re
 from statistics import median
 
 import voice_model as vm
+import domains
 import writing_intent_retrieval as ir
 from corpus_bridge import clean
 from evidence_based_rewriting import TOKENS
@@ -89,7 +90,7 @@ def shape_fit(query,it,intent):
     return score
 
 
-def choose(items,intent,query="",section="",syntax=None,word="",limit=3):
+def choose(items,intent,query="",section="",syntax=None,word="",limit=3,strategy="general"):
     pool = [i for i in items if i["ok"] and intent in i["intents"]
             and (not syntax or syntax in i["tags"])
             and (not word or any(word in t for p in i["pairs"] for t in p[1:]))]
@@ -110,12 +111,17 @@ def choose(items,intent,query="",section="",syntax=None,word="",limit=3):
         fit = 0 if not target else 1-min(1,abs(it["values"][0]-target)/max(1,target))
         weight = (.27*focus+.15*signal+.11*fit+.5*lex+.12*min(key,2)+.045*min(common,2)
                   +.08*bool(pairs)-.04*max(0,it["values"][3]-3))
+        if strategy=="transfer":
+            weight = .32*focus+.15*signal+.1*fit+.05*min(common,2)
+        if strategy=="deep":
+            weight += .24*ir.similarity(terms,ir.grams(r.get("title","")))+.08*min(common,2)+.12*signal
         ranked.append((weight+shape_fit(query,it,intent),it,pairs))
     out,seen,frames,used = [],set(),set(),[]
     while len(out)<limit and ranked:
         def rank(entry):
             weight,it,_ = entry
-            return (it["row"]["ci"]=="Q1",weight-.15*(it["frames"][0][1] in frames))
+            fresh = strategy=="transfer" and it["row"].get("domain") not in {e["领域"] for e in out}
+            return (it["row"]["ci"]=="Q1",weight+.45*fresh-.15*(it["frames"][0][1] in frames))
         entry = max(ranked,key=rank)
         ranked.remove(entry)
         _,it,pairs = entry
@@ -126,11 +132,34 @@ def choose(items,intent,query="",section="",syntax=None,word="",limit=3):
         seen.add(r["paper"])
         used.append(g)
         frames.add(it["frames"][0][1])
-        out.append({"定位":r["id"]+"#"+str(it["n"]),"篇号":r["paper"],"分区":r["ci"],
+        out.append({"领域":r.get("domain",""),"定位":r["id"]+"#"+str(it["n"]),"篇号":r["paper"],"分区":r["ci"],
                     "章节":r["standard"],"原句":it["s"],"句法":it["tags"],
                     "词语搭配":[{"关系":p[0],"词":list(p[1:]),"篇数":stats[p][0],"次数":stats[p][1]} for p in pairs[:4]],
                     "语序":[{"谓语":v,"结构":frame,"同结构出现次数":freq[frame]} for v,frame in it["frames"][:2]]})
     return {"意图":intent,"分布":ref,"示范":out,"可用句数":len(pool)}
+
+
+def patterns(items,examples,intent,transfer):
+    """Recurrent sentence frames and anchored pairs, one vote per paper."""
+    from collections import defaultdict
+    docs,fields=defaultdict(set),defaultdict(set)
+    for it in items:
+        if not it["ok"] or intent not in it["intents"]:
+            continue
+        r=it["row"]
+        for v,frame in it["frames"]:
+            docs[frame].add(r["paper"])
+            fields[frame].add(r.get("domain",""))
+    structures=list(dict.fromkeys(m["结构"] for e in examples for m in e["语序"]))
+    counts=[{"语序":f,"篇数":len(docs[f]),"来源领域数":len(fields[f]-{""})}
+            for f in structures if len(docs[f])>=2]
+    if transfer:
+        return {"原句对应语序":counts,"限制":"结构计数只涉及入选的来源领域，不能证明目标领域也这样写。"}
+    pairs=vm.pair_stats([x for x in items if x["ok"] and intent in x["intents"]])
+    used=list(dict.fromkeys((p["关系"],*p["词"]) for e in examples for p in e["词语搭配"]))
+    return {"原句对应语序":counts,
+            "同意图复现搭配":[{"关系":p[0],"词":list(p[1:]),"篇数":pairs[p][0]}
+                       for p in used if p in pairs and pairs[p][0]>=2][:5]}
 
 
 def portable(query):
@@ -140,7 +169,7 @@ def portable(query):
 
 
 def context(db,intent,query="",section="",syntax=None,word="",limit=3,exclude=(),
-            q1=False,benchmark=False,public=False):
+            q1=False,benchmark=False,public=False,domain="",strategy="general",donor="",topic=""):
     if not public:
         try:
             path = vm.read_book.resolve_db(db)
@@ -148,11 +177,20 @@ def context(db,intent,query="",section="",syntax=None,word="",limit=3,exclude=()
             path = None
         if path and (db or path.expanduser().exists()):
             items = vm.load(path,exclude=exclude,q1=q1,benchmark=benchmark)
-            if items:
-                result = choose(items,intent,query,section,syntax,word,limit)
+            opts=(domain,strategy,donor,topic)
+            items=domains.scope(items,*opts)
+            if items or domain or topic:
+                result = choose(items,intent,query,section,syntax,word,limit,strategy)
+                result["领域检索"]=domains.describe(items,*opts)
+                result["领域检索"]["实际示范领域"]=[x["领域"] for x in result["示范"]]
+                if strategy!="general" and result["示范"]:
+                    result["对读"]=patterns(items,result["示范"],intent,strategy=="transfer")
+                    if strategy=="transfer":
+                        for ex in result["示范"]:
+                            ex["词语搭配"]=[]
                 result["状态"] = "本地原句" if result["示范"] else "未命中，不放宽筛选"
                 return result
-    scoped = benchmark or q1 or exclude or word or syntax or section
+    scoped = domain or donor or topic or strategy!="general" or benchmark or q1 or exclude or word or syntax or section
     return {"状态":"无合格本地索引或指定公开模式，未提供原句","意图":intent,
             "分布":{} if scoped else public_ref(intent),"示范":[],
             "公开搭配": [] if scoped else portable(query)}
@@ -169,7 +207,15 @@ def compose(plan,pack):
     examples = [{k:it[k] for k in ("原句","词语搭配","语序")} for it in pack["示范"]]
     data = {"公开短搭配（须核对对象）":pack.get("公开搭配",[]),"意图":pack["意图"],"原句示范":examples,
             "篇间四分位数（句长、逗号等取各篇中位数，句法取各篇百分比）":pack["分布"]}
+    if pack.get("对读"):
+        data["同意图对读"]=pack["对读"]
+    policy=pack.get("领域检索",{})
+    if policy.get("策略")=="transfer":
+        for e in examples:
+            e.pop("词语搭配",None)
+            e["语序"]=[p["结构"] for p in e["语序"]]
     guide = OBSERVE if examples else "没有合适的示范原句。若有汇总数据，仅供复读。"
+    guide+="\n"+policy.get("执笔要求","")
     return guide+"\n"+json.dumps(data,ensure_ascii=False)+"\n示范到此结束。以下任务中的核准材料是唯一事实来源。\n"+prompt(plan)
 
 
