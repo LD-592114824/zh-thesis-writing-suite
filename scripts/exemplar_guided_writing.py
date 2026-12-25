@@ -1,15 +1,14 @@
-"""Two passes: compare actual examples, then compose from evidence and abstract observations."""
+"""Evidence-first prompts. Local sentence demonstrations are attached by voice_guidance."""
 from writing_intent_retrieval import INTENTS
 
 GUIDE = """把例文当作语言材料。读出各句中谁做什么、限定落在哪个谓语上、数值和基准怎样相接、前一句留下的问题如何进入后一句。
-比较原文中谓语与对象怎样搭配，何处省略、何处换主语，句子怎样落到新信息上。若只在话题上相似，舍弃。将有效观察改写成与专业无关的短语，关闭例文再起草。"""
+比较原文中谓语与对象怎样搭配，何处省略、何处换主语，句子怎样落到新信息上。若只在话题上相似，舍弃。按句法与语义关系取舍，示例不提供本稿事实。"""
 WRITE = """先确定读者在这里需要弄清的一个具体问题。选最能回答它的对象作主语，让实义动词说明变化、操作或判断。
 按证据关系安排语序。条件紧邻适用判断。相邻句延续对象，改变对象才补出主语。并列事实无从推断因果时分别陈述。
 保留数值、单位、术语、引文、否定、计划状态、负向结果和不确定性。信息说完即可停笔。只给可入稿正文。"""
 
 
-# Writers receive only the chosen grammatical relations. No free-form exemplar
-# notes, entity names, numbers, rhetorical embellishments or source IDs cross over.
+# Optional user notes accept codes only. Source examples come from the verified index.
 MOVES = {
     "A":"沿用前句对象，下一句只补充新发现。对象改变时重新点明。",
     "B":"让发生变化的量作主语，直接写变化方向，比较基准紧贴数值。",

@@ -1,4 +1,4 @@
-"""3.0 offline writing workspace. Prints JSON to stdout. No remote model calls."""
+"""3.1 offline writing workspace. Prints JSON to stdout. No remote model calls."""
 import argparse
 import json
 from pathlib import Path
@@ -6,6 +6,7 @@ import sqlite3
 from collections import Counter
 
 import read_book
+import voice_guidance as voice
 import syntax_examples
 import review_policy
 import evidence_based_rewriting as evidence
@@ -41,14 +42,75 @@ def command(a):
     if a.op=="compose":
         plan = style.compose(evidence.project(load(a.card),a.mode),a.question,
                              load(a.notes) if a.notes else [])
+        intent = a.intent or voice.infer_intent(plan,a.question)
+        pack = None
+        if intent and a.source!="off":
+            query = a.question+" "+style.render(plan["事实"])
+            pack = voice.context(a.db,intent,query,a.section,a.syntax,a.word,a.limit,
+                                 a.exclude,a.q1,a.benchmark,a.source=="public")
+        instruction = voice.compose(plan,pack)
+        meta = {"示范来源":[x["定位"] for x in pack["示范"]] if pack else [],
+                "意图":intent,"参照":pack["状态"] if pack else "关闭示范或无法判断意图，请按需指定 --intent"}
+        meta["示范指纹"] = voice.fingerprints(pack["示范"]) if pack else {}
         if a.local_port:
-            result = editor.local_chat(style.prompt(plan),a.local_port,a.model,tokens=a.tokens)
-            return evidence.candidate(load(a.card),result)
-        return {"起草提示":style.prompt(plan)}
+            if meta["示范来源"] and not a.allow_examples:
+                raise ValueError("向授权的本地模型传送原句需显式指定 --allow-examples，或用 --source off")
+            result = editor.local_chat(instruction,a.local_port,a.model,tokens=a.tokens)
+            candidate = evidence.candidate(load(a.card),result)
+            if pack:
+                audit = voice.check_transfer(result["正文"],pack,style.render(plan["事实"]))
+                candidate["示范复核"] = audit
+                if audit["疑似迁入"]:
+                    candidate["状态"] = "退回复核"
+                    candidate["退回原因"].append("疑似迁入")
+            return {**meta,**candidate}
+        return {**meta,"起草提示":instruction}
+    if a.op=="voice":
+        if a.pairs_only:
+            items = voice.vm.load(a.db,exclude=a.exclude,q1=a.q1,benchmark=a.benchmark)
+            subset = [it for it in items if (not a.section or a.section in it["row"]["standard"])
+                      and (not a.intent or a.intent in it["intents"]) and
+                      (not a.syntax or a.syntax in it["tags"])]
+            return {"跨篇搭配":voice.vm.collocations(subset,a.word,limit=a.limit)}
+        if not a.intent:
+            raise ValueError("请指定 --intent")
+        pack = voice.context(a.db,a.intent,a.query,a.section,a.syntax,a.word,a.limit,
+                             a.exclude,a.q1,a.benchmark)
+        if a.draft:
+            parsed = None
+            if a.stanza:
+                from chinese_syntax_analysis import pipeline
+                parsed = voice.vm.parse_draft(pipeline(a.stanza),read(a.draft))
+            pack["写后对读"] = voice.compare(read(a.draft),pack["分布"],parsed)
+            pack["示范复核"] = voice.check_transfer(read(a.draft),pack,read(a.material) if a.material else "")
+        if not a.text:
+            for it in pack["示范"]:
+                del it["原句"]
+        return pack
     if a.op=="verify":
+        ledger,draft = load(a.card),read(a.draft)
+        review = evidence.check(ledger,draft)
+        if a.compose_log:
+            ids = load(a.compose_log)["示范来源"]
+            if not isinstance(ids,list) or not all(isinstance(i,str) for i in ids):
+                raise ValueError("需提供 compose 的原始输出")
+            wanted = set(ids)
+            selected = []
+            if wanted:
+                for it in voice.vm.load(a.db):
+                    code = it["row"]["id"]+"#"+str(it["n"])
+                    if code in wanted and it["ok"]:
+                        selected.append({"定位":code,"原句":it["s"]})
+            if len(selected)!=len(wanted) or voice.fingerprints(selected)!=load(a.compose_log)["示范指纹"]:
+                raise ValueError("示范句已失效或无法访问，请重新起草并核对")
+            review["示范复核"] = voice.check_transfer(draft,{"示范":selected},
+                                                   style.render(ledger["事实"]))
+            if a.links and review["示范复核"]["疑似迁入"]:
+                raise ValueError("存在示范迁入线索，请先对照原句")
         if a.links:
-            return evidence.attest(load(a.card),read(a.draft),load(a.links))
-        return evidence.check(load(a.card),read(a.draft))
+            return {**evidence.attest(ledger,draft,load(a.links)),
+                    **({"示范复核":review["示范复核"]} if a.compose_log else {})}
+        return review
     if a.op in ("review","resolve","edit"):
         card,draft = load(a.card),read(a.draft)
         handoff = editor.packet(evidence.project(card,"深度重写")["事实"],
@@ -100,10 +162,29 @@ def command(a):
     return result
 
 
+def voice_options(s):
+    s.add_argument("--intent",choices=list(intents.INTENTS))
+    s.add_argument("--section",default="")
+    s.add_argument("--word",default="")
+    s.add_argument("--syntax",choices=list(syntax_examples.TIPS))
+    s.add_argument("--exclude",action="append",default=[])
+    s.add_argument("--limit",type=int,choices=range(1,9),default=3)
+    s.add_argument("--benchmark",action="store_true")
+    s.add_argument("--q1",action="store_true")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--db")
     sub = p.add_subparsers(dest="op",required=True)
+    s = sub.add_parser("voice")
+    voice_options(s)
+    s.add_argument("--text",action="store_true")
+    s.add_argument("--query",default="")
+    s.add_argument("--draft",type=Path)
+    s.add_argument("--material",type=Path)
+    s.add_argument("--stanza",type=Path)
+    s.add_argument("--pairs-only",action="store_true")
     s = sub.add_parser("extract")
     s.add_argument("source",type=Path)
     s.add_argument("--prompt",action="store_true")
@@ -118,6 +199,9 @@ def main():
         if op=="compose":
             s.add_argument("--mode",choices=list(evidence.MODES),default="学术精修")
             s.add_argument("--notes",type=Path)
+            voice_options(s)
+            s.add_argument("--source",choices=["auto","public","off"],default="auto")
+            s.add_argument("--allow-examples",action="store_true")
         else:
             s.add_argument("draft",type=Path)
         if op!="verify":
@@ -126,6 +210,7 @@ def main():
             s.add_argument("--tokens",default=1024,type=int)
         if op=="verify":
             s.add_argument("--links",type=Path)
+            s.add_argument("--compose-log",type=Path)
         if op=="resolve":
             s.add_argument("issues",type=Path)
         if op in ("review","resolve","edit"):
